@@ -67,7 +67,7 @@ class PXMain:
         self.data_products_df = pxpyfactory.main_praparation.prepare_data_products(self.common_meta_filepath, self.input_path) # Get and prepare data products for px file generation from Excel-sheet.
         self.keywords_base = pxpyfactory.main_praparation.prepare_keywords_base(self.common_meta_filepath) # Get and prepare keywords base for px file generation from Excel-sheet.
 
-        keyword_language = self.keywords_base['LANGUAGE'].get_value() if self.keywords_base['LANGUAGE'] is not None else 'no'
+        keyword_language = self.keywords_base['LANGUAGE'].get_value() if self.keywords_base['LANGUAGE'] is not None else 'no' # Norwegian is set as default language
         keyword_languages = self.keywords_base['LANGUAGES'].get_value() if self.keywords_base['LANGUAGES'] is not None else []
         self.language_preference_order = [keyword_language] + [language for language in (keyword_languages or []) if language != keyword_language]
 

@@ -31,7 +31,7 @@ def trigger_github_deployment(environment=None, branch=None):
         pxpyfactory.helpers.print_filter(f"ERROR: {pxpyfactory.config.github.ENV_VAR_TOKEN} environment variable not set", 0)
         return False
     
-    url = f"https://api.github.com/repos/{pxpyfactory.config.github.OWNER}/{pxpyfactory.config.github.REPO}/actions/workflows/{pxpyfactory.config.github.WORKFLOW_FILE}/dispatches"
+    url = f"{os.environ.get('GITHUB_HOST', 'https://api.github.com')}/repos/{pxpyfactory.config.github.OWNER}/{pxpyfactory.config.github.REPO}/actions/workflows/{pxpyfactory.config.github.WORKFLOW_FILE}/dispatches"
     
     headers = {
         'Accept': pxpyfactory.config.github.ACCEPT_HEADER,

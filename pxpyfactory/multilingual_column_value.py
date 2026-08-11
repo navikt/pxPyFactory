@@ -2,7 +2,7 @@
 class MultilingualColumnValue:
 
     @staticmethod
-    def prepare_language_columns(table_data, language_preference_order=['no']):
+    def prepare_language_columns(table_data, language_preference_order):
         language_columns_mapping = {} # Mapping of column_name -> base_value -> language -> translation, e.g., {'FYLKE': {'Oslo': {'en': 'Oslo County', 'no': 'Oslo'}}}
         base_columns = {}
         columns_to_drop = set()

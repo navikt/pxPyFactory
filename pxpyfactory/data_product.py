@@ -84,8 +84,25 @@ class PXDataProduct:
         # Update interconnected keyword values (for example adding data column names and values in different languages)
         keywords = self._update_interconnected_keywords(keywords, table_meta_cr)
 
+        output_main_language = keywords['LANGUAGE'].get_value().lower()
+        output_languages     = [lang.lower() for lang in keywords['LANGUAGES'].get_value()]
+
+        # -- Kode for å lage norsk fra bokmål og nynorsk.
+        # # If the dataset contains NB of NN, but not NO, then add NO to the list of output languages and set it as the main language if NB or NN is the main language.
+        # if ('no' not in output_languages) and (('nb' in output_languages) or ('nn' in output_languages)):
+        #     output_languages.append('no')
+        #     if output_main_language in ['nb', 'nn']:
+        #         output_main_language = 'no'
+        #     self._create_norwegian(keywords)
+        # -- /
+
+        # Ensure that main language is the first in the list of output languages.
+        output_languages = [output_main_language] + [language for language in output_languages if language != output_main_language]
+        keywords['LANGUAGES'].set_value(output_languages)
+        keywords['LANGUAGE'].set_value(output_main_language)
+
         # Get px-lines for all keywords. Requested languages are included. Main language is included if that language should be without language tag in the .px file.
-        meta_lines = self._get_all_px_lines_from_keywords(keywords, keywords['LANGUAGES'].get_value(), keywords['LANGUAGE'].get_value())
+        meta_lines = self._get_all_px_lines_from_keywords(keywords, output_languages, output_main_language)
  
         # data_lines are the lines with the actual data content to be written to the .px file.
         fill_value = keywords['DATASYMBOL2'].get_value()
@@ -99,6 +116,30 @@ class PXDataProduct:
         self.keywords = keywords # Store keywords in self to be able to use them later when creating Saved Query files (.sqa and .sqs)
         
         return True
+
+    # _____________________________________________________________________________
+    def _create_norwegian(self, keywords):
+        for keyword in keywords.values():
+            if not keyword.language_dependent:
+                continue
+            for scope_ref in keyword.scope_refs:
+                if scope_ref.get_name(language='no', strictly_enforce_language=True) is None:
+                    source_name = None
+                    for source_language in ['nb', 'nn']:
+                        source_name = scope_ref.get_name(language=source_language, strictly_enforce_language=True)
+                        if source_name is not None:
+                            break
+                    if source_name is not None:
+                        scope_ref.set_name(scope_name=source_name, language='no')
+
+                if scope_ref.get_value(language='no', strictly_enforce_language=True) is None:
+                    source_value = None
+                    for source_language in ['nb', 'nn']:
+                        source_value = scope_ref.get_value(language=source_language, strictly_enforce_language=True)
+                        if source_value is not None:
+                            break
+                    if source_value is not None:
+                        scope_ref.set_value(value=source_value, language='no')
 
     # _____________________________________________________________________________
     # Generate saved query files (.sqa and .sqs) for this data product
