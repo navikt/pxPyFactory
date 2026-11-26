@@ -1,14 +1,17 @@
 import re
 import copy
+import csv
 import pandas as pd
 from hashlib import sha256
 from itertools import product
+import pxpyfactory.config
+import pxpyfactory.columns
 import pxpyfactory.file_io
 import pxpyfactory.saved_query
 import pxpyfactory.helpers
 import pxpyfactory.validation
 import pxpyfactory.keyword_contact
-import pxpyfactory.multilingual_column_value
+# import pxpyfactory.multilingual_column_value
 
 
 class PXDataProduct:
@@ -20,6 +23,7 @@ class PXDataProduct:
 
         self.tableid             = '' + dp_row['TABLEID'] # Nav uses NAV_ as a prefix for table numbers
         self.tableid_raw         = dp_row['TABLEID_RAW']            if pxpyfactory.validation.valid_value(dp_row['TABLEID_RAW'])    else self.tableid
+        self.table_filename      = self.tableid_raw
         self.table_name          = dp_row['TITLE']                  if pxpyfactory.validation.valid_value(dp_row['TITLE'])          else self.tableid
         self.subject_code        = dp_row['SUBJECT-CODE'].upper()   if pxpyfactory.validation.valid_value(dp_row['SUBJECT-CODE'])   else None
         self.subject_area        = dp_row['SUBJECT-AREA']           if pxpyfactory.validation.valid_value(dp_row['SUBJECT-AREA'])   else None
@@ -35,12 +39,14 @@ class PXDataProduct:
         self.data_units_list     = [] # pxpyfactory.helpers.prep_list_from_string(dp_row['UNITS'])
         self.timeval_list        = [] # pxpyfactory.helpers.prep_list_from_string(dp_row['TIMEVAL'])
 
-        self.table_path          = "/".join([self.main_app.input_path, self.tableid_raw + '.csv'])
+        self.table_path          = "/".join([self.main_app.input_path, self.table_filename + '.csv'])
+        if self.tableid_raw.lower().endswith('_prepub'): # Remove the '_prepub' suffix for internal use. Must be done after setting the table path and before setting the meta path.
+            self.tableid_raw = self.tableid_raw[:-len('_prepub')]
         self.table_meta_path     = "/".join([self.main_app.input_path, self.tableid_raw + '_meta' + '.csv'])
         # self.px_output_path      = "/".join([self.main_app.output_path, dp_row['SUBJECT-AREA'], dp_row['SUBJECT'], self.tableid + '.px'])
         self.px_output_path      = None # Set later based on subject area and subject (since this can be updated based on metadata)
-        self.sqa_output_path     = "/".join([self.main_app.sq_output_path, self.tableid[0], self.tableid + '.sqa'])
-        self.sqs_output_path     = "/".join([self.main_app.sq_output_path, self.tableid[0], self.tableid + '.sqs'])
+        self.sqa_output_path     = None
+        self.sqs_output_path     = None
 
         self.keywords            = {}
 
@@ -49,6 +55,7 @@ class PXDataProduct:
         # self.table_meta_px       = pd.DataFrame() # DataFrame with px parameters from spesific metadata file
         self.table_meta_sq       = pd.DataFrame() # DataFrame with sq parameters from spesific metadata file (this is used in the SavedQueryGenerator)
         self.values_dict         = {} # Dictionary with unique values for each column in the data table (this is also used in the SavedQueryGenerator)
+        self.hierarchy_list       = [] # List of hierarchies for each column in the data table
         self.language_values_dict   = {} # Dictionary with unique values per logical column and language
 
         self.list_of_lines       = [] # Final list of lines to be written to .px file
@@ -64,16 +71,27 @@ class PXDataProduct:
             return False
         
         table_data = pxpyfactory.file_io.file_read(self.table_path) # Fetch data table from .parquet or .csv file
-        # Prepare language-specific columns and create mapping of translations for values in different languages. OBS: Use language prefrence from general settings.
-        table_data, self.language_values_dict = pxpyfactory.multilingual_column_value.MultilingualColumnValue.prepare_language_columns(table_data, language_preference_order=self.main_app.language_preference_order)
 
         table_meta = pxpyfactory.file_io.file_read(self.table_meta_path) # Read spesific metadata from .csv-file if it exists
         table_meta_cs, table_meta_px, table_meta_cr, self.table_meta_sq = self._extract_table_metadata(table_meta) # Extract spesific metadata from table_meta
 
-        table_data, self.stub_list, self.heading_list, self.data_list, self.data_precision_list, self.data_units_list, self.timeval_list = self._prepare_columns(table_data, table_meta_cs) 
+        table_data, self.language_values_dict = pxpyfactory.columns.prepare_language_columns(
+            table_data,
+            self.main_app.language_preference_order
+        )
+        self.stub_list, self.heading_list, self.data_list, self.data_precision_list, self.data_units_list, self.timeval_list, hierarchy_list = pxpyfactory.columns.prepare_columns(table_data, table_meta_cs) 
+        selected_columns = dict.fromkeys(self.stub_list + self.heading_list + self.data_list + hierarchy_list)
+        table_data = table_data[list(selected_columns)].copy()
 
-        # Get unique values for each column in the data table to be able to create all combinations of stub and heading values later.
-        self.values_dict = self._create_values_dict(table_data, self.data_list) 
+        table_data = pxpyfactory.columns.ensure_correct_formatting(table_data, self.data_list)
+        
+        self.values_dict, table_meta_px = self._create_values_dict(
+            table_data,
+            self.data_list,
+            hierarchy_list,
+            table_meta_px,
+            self.language_values_dict
+        )
 
         # Update keyword instances with spesific metadata for this data product.
         keywords = self._set_keywords_base_for_data_product() # OBS # This function uses a lot of self variables.
@@ -100,6 +118,30 @@ class PXDataProduct:
         output_languages = [output_main_language] + [language for language in output_languages if language != output_main_language]
         keywords['LANGUAGES'].set_value(output_languages)
         keywords['LANGUAGE'].set_value(output_main_language)
+        self._update_value_note_references(keywords, output_languages)
+        self._update_data_note_cell_references(keywords, output_languages)
+
+        matrix = keywords['MATRIX'].get_value()
+        if not pxpyfactory.validation.valid_value(matrix):
+            raise ValueError(f"Missing MATRIX for input table '{self.table_filename}'")
+
+        with self.main_app._log_lock:
+            while matrix in self.main_app._used_matrices:
+                matrix += 'X'
+            self.main_app._used_matrices.add(matrix)
+        if matrix != keywords['MATRIX'].get_value():
+            pxpyfactory.helpers.print_filter(f"WARNING: Duplicate MATRIX. Using '{matrix}' for '{self.table_filename}'.", 0)
+        keywords['MATRIX'].set_value(matrix)
+        contents_by_language = {
+            language: keywords['CONTENTS'].get_value(language=language)
+            for language in output_languages
+        }
+        for language, contents in contents_by_language.items():
+            if contents is not None:
+                keywords['CONTENTS'].set_value(f'{matrix}: {contents}', language=language)
+        keywords['TABLEID'].set_value(matrix)
+        self.sqa_output_path = "/".join([self.main_app.sq_output_path, matrix[0], matrix + '.sqa'])
+        self.sqs_output_path = "/".join([self.main_app.sq_output_path, matrix[0], matrix + '.sqs'])
 
         # Get px-lines for all keywords. Requested languages are included. Main language is included if that language should be without language tag in the .px file.
         meta_lines = self._get_all_px_lines_from_keywords(keywords, output_languages, output_main_language)
@@ -107,16 +149,130 @@ class PXDataProduct:
         # data_lines are the lines with the actual data content to be written to the .px file.
         fill_value = keywords['DATASYMBOL2'].get_value()
         data_lines = self._get_lines_of_data_from_table(table_data, self.values_dict, self.stub_list, self.heading_list, self.data_list, fill_value)
+        if data_lines is None:
+            return False
 
         # Combine meta lines and data lines into final list of lines to be written to .px file
         self.list_of_lines = meta_lines + ['DATA='] + data_lines + [';']
 
-        self.px_output_path = "/".join(x for x in [self.main_app.output_path, (keywords['SUBJECT-AREA'].get_value() or None), (self.subject or None), self.tableid + '.px'] if x is not None) # Create output path for .px file based on subject area and subject from keywords
+        self.px_output_path = "/".join(x for x in [self.main_app.output_path, (keywords['SUBJECT-AREA'].get_value() or None), (self.subject or None), matrix + '.px'] if x is not None) # Create output path for .px file based on subject area and subject from keywords
 
         self.keywords = keywords # Store keywords in self to be able to use them later when creating Saved Query files (.sqa and .sqs)
         
         return True
 
+    # _____________________________________________________________________________
+    def _prepare_values_and_languages(self, table_data, data_list, hierarchy_list, table_meta_px, language_preference_order):
+        table_data, language_values_dict = pxpyfactory.columns.prepare_language_columns(
+            table_data,
+            language_preference_order,
+            hierarchy_list
+        )
+        values_dict, table_meta_px = self._create_values_dict(
+            table_data,
+            data_list,
+            hierarchy_list,
+            table_meta_px,
+            language_values_dict
+        )
+        return table_data, language_values_dict, values_dict, table_meta_px
+
+    # _____________________________________________________________________________
+    # _____________________________________________________________________________
+    def _prepare_hierarchy(self, table_data, hierarchy_list, language_values_dict):
+        hierarchy_rows = table_data[hierarchy_list].drop_duplicates()
+        hierarchy_nodes = []
+        hierarchy_entries = []
+
+        for _, row in hierarchy_rows.iterrows():
+            row_nodes = [str(row[column]) for column in hierarchy_list]
+            for node in row_nodes:
+                if node not in hierarchy_nodes:
+                    hierarchy_nodes.append(node)
+            if row_nodes[0] not in hierarchy_entries:
+                hierarchy_entries.append(row_nodes[0])
+            for parent, child in zip(row_nodes, row_nodes[1:]):
+                entry = f'{parent}\":\"{child}'
+                if entry not in hierarchy_entries:
+                    hierarchy_entries.append(entry)
+
+        hierarchy_column = hierarchy_list[-1]
+        languages = {None}
+        for column in hierarchy_list:
+            languages.update(language_values_dict.get(column, {}).keys())
+
+        translated_nodes = {}
+        for language in languages:
+            values = []
+            for node in hierarchy_nodes:
+                source_column = next(
+                    (column for column in hierarchy_list if node in table_data[column].tolist()),
+                    None
+                )
+                source_values = language_values_dict.get(source_column, {}).get(language, [])
+                source_nodes = table_data[source_column].unique().tolist() if source_column else []
+                try:
+                    source_index = source_nodes.index(node)
+                    values.append(source_values[source_index])
+                except (ValueError, IndexError):
+                    values.append(node)
+            translated_nodes[language] = values
+
+        language_values_dict[hierarchy_column] = translated_nodes
+        return hierarchy_nodes, hierarchy_entries, translated_nodes
+
+    # _____________________________________________________________________________
+    # Get unique values for each column in the data table to be able to create all combinations of stub and heading values later.
+    # If there are any columns in the hierarchy_list, create a list of hierarchies based on the unique values in those columns and their relationships.
+    def _create_values_dict(self, table_data, data_list, hierarchy_list, table_meta_px, language_values_dict):
+        if hierarchy_list: 
+            hierarchy_scope = hierarchy_list[-1]
+            hierarchy_nodes, hierarchy_entries, translated_nodes = self._prepare_hierarchy(
+                table_data,
+                hierarchy_list,
+                language_values_dict
+            )
+            hierarchy_metadata_rows = []
+            for language, values in translated_nodes.items():
+                translated_by_node = dict(zip(hierarchy_nodes, values))
+                translated_entries = []
+                for entry in hierarchy_entries:
+                    translated_entries.append('\":\"'.join(
+                        translated_by_node[node]
+                        for node in entry.split('\":\"')
+                    ))
+                hierarchy_metadata_rows.append({
+                    'KEYWORD': f'HIERARCHIES({hierarchy_scope})',
+                    'LANGUAGE': language,
+                    'VALUE': translated_entries
+                })
+            hierarchy_metadata_rows.extend([
+                {'KEYWORD': f'HIERARCHYNAMES({hierarchy_scope})', 'LANGUAGE': None, 'VALUE': hierarchy_list},
+                {'KEYWORD': f'HIERARCHYLEVELS({hierarchy_scope})', 'LANGUAGE': None, 'VALUE': str(len(hierarchy_list))},
+                {'KEYWORD': f'HIERARCHYLEVELSOPEN({hierarchy_scope})', 'LANGUAGE': None, 'VALUE': '1'}
+            ])
+            hierarchy_metadata = pd.DataFrame(hierarchy_metadata_rows)
+            hierarchy_metadata = hierarchy_metadata[['KEYWORD', 'LANGUAGE', 'VALUE']]
+            table_meta_px = pd.concat([table_meta_px, hierarchy_metadata], ignore_index=True) # Append necessary hierarchy metadata to the table metadata
+            
+        # Create a dictionary with unique values for each column
+        values_dict = {}
+        for column in table_data.columns:
+            if column in data_list:
+                continue
+            elif hierarchy_list and column == hierarchy_list[-1]:
+                values_dict[column] = hierarchy_nodes
+                continue
+            else:
+                value_series = table_data[column]
+
+            # Store unique values in column for use in VALUES-keywords:
+            values_dict[column] = list(pd.unique(value_series))
+    
+        if hierarchy_list:
+            hierarchy_column = hierarchy_list[-1]
+            print(f'--- Unique values for hierarchy column {hierarchy_column} stored in values_dict (first 15): {values_dict[hierarchy_column][:15]}')
+        return values_dict, table_meta_px
     # _____________________________________________________________________________
     def _create_norwegian(self, keywords):
         for keyword in keywords.values():
@@ -156,133 +312,9 @@ class PXDataProduct:
             return True
     # _____________________________________________________________________________
     # _____________________________________________________________________________
-    # Update stub_list, heading_list and data_list based on content of table_data if any of the lists are empty
-    # If data_list is empty, first select column(s) for data_list based on number of unique values in them.
-    # Then select stub_list and heading_list based on remaining columns.
-    # TIMEVAL can also be found and set (probably based on column name=TIMEVAL or TIME) if it is empty, but this funktionality is not implemented yet.
-    def _prepare_columns(self, table_data, table_meta_cs):
-        remaining_columns = table_data.columns.tolist().copy()
-        pxpyfactory.helpers.print_filter(f"  All columns in table: {remaining_columns}", 2)
 
-        
-        def _get_columns_from_meta(cs_df, column_type, split_part=None, keep_case=False):
-            columns = []
-            if not isinstance(cs_df, pd.DataFrame) or not {'KEYWORD', 'VALUE'}.issubset(cs_df.columns):
-                return columns
-            if (cs_df['KEYWORD'] == column_type).any():
-                column_str = cs_df.loc[cs_df['KEYWORD'] == column_type, 'VALUE'].iloc[0]
-                for col in column_str.split(','):
-                    if split_part is not None:
-                        col = col.split('#')
-                        if len(col) > split_part:
-                            col = col[split_part]
-                        else:
-                            col = None
-                    if col is not None:
-                        col = col.strip()
-                        if col.upper() in remaining_columns or split_part not in [None, 0]:
-                            if not keep_case:
-                                col = col.upper()
-                            columns.append(col)
-            return columns
-        
-        # Data precision can be set in metadata as a part of the DATA keyword value, separated by #.
-        # For example: "VALUE=SALES#2" would set data column to SALES and data precision to 2.
-        # This is implemented to be able to set data precision for each data column separately if needed.
-        data_precision_list = _get_columns_from_meta(table_meta_cs, 'DATA', 1)
-        data_units_list = _get_columns_from_meta(table_meta_cs, 'DATA', 2, keep_case=True) # Get units part of the DATA keyword value if it exists. Units can be set for each data column separately if needed.
-        timeval_list = _get_columns_from_meta(table_meta_cs, 'TIMEVAL')
-
-        data_list = _get_columns_from_meta(table_meta_cs, 'DATA', 0) # Update data_list based on content in spesific metadata if it exists
-        pxpyfactory.helpers.print_filter(f"  Initial data_list: {data_list}", 2)
-        if pxpyfactory.validation.is_list_empty(data_list):
-            def _find_best_data_column(remaining_columns):
-                # Try to find hint in column names to identify data column.
-                for name_hint in ['PX_DATA', 'DATA', 'VALUE', 'VERDI', 'ANTALL', 'COUNT', 'RATE', 'AMOUNT']:
-                    for column in remaining_columns:
-                        if name_hint in column.upper():
-                            return column
-                # Try to find column with most unique values and set as data column.  
-                unique_values_in_columns = {}
-                for column in remaining_columns:
-                    unique_values_in_columns[column] = len(pd.unique(table_data[column]))
-                matched_column = max(unique_values_in_columns, key=unique_values_in_columns.get)
-                # for key, value in unique_values_in_columns.items():
-                #     if (key in remaining_columns) and (value > 1000):
-                #         data_list.append(key)
-                #         remaining_columns.remove(key)
-                return matched_column
-
-            data_column = _find_best_data_column(remaining_columns)
-            data_list = [data_column]
-            remaining_columns.remove(data_column)
-        else:
-            for column in data_list:
-                if column in remaining_columns:
-                    remaining_columns.remove(column)
-        pxpyfactory.helpers.print_filter(f"  Updated data_list: {data_list}", 2)
-        
-        # If there are more data columns than precision values, the remaining data columns will have None as data precision.
-        if len(data_precision_list) != len(data_list):
-            data_precision_list = [None] * len(data_list)
-        pxpyfactory.helpers.print_filter(f"  Updated data_precision_list: {data_precision_list}", 2)
-        if len(data_units_list) != len(data_list):
-            data_units_list = [None] * len(data_list)
-        pxpyfactory.helpers.print_filter(f"  Updated data_units_list: {data_units_list}", 2)
-
-        heading_list = _get_columns_from_meta(table_meta_cs, 'HEADING') # Update heading_list based on content in spesific metadata if it exists
-        pxpyfactory.helpers.print_filter(f"  Initial heading_list: {heading_list}", 2)
-        if pxpyfactory.validation.is_list_empty(heading_list):
-            heading_list = []
-
-        stub_list = _get_columns_from_meta(table_meta_cs, 'STUB') # Update stub_list based on content in spesific metadata if it exists
-        pxpyfactory.helpers.print_filter(f"  Initial stub_list: {stub_list}", 2)
-        if pxpyfactory.validation.is_list_empty(stub_list):
-            for column in remaining_columns:
-                if column not in heading_list:
-                    stub_list = [column]
-                    remaining_columns.remove(column)
-                    break # only pick the first column found as stub
-        else:
-            for column in stub_list:
-                if column in remaining_columns:
-                    remaining_columns.remove(column)
-        pxpyfactory.helpers.print_filter(f"  Updated stub_list: {stub_list}", 2)
-
-        # Add all remaining columns as headings:
-        for column in remaining_columns:
-            if column not in heading_list:
-                heading_list.append(column)
-        pxpyfactory.helpers.print_filter(f"  Updated heading_list: {heading_list}", 2)
-
-        timeval_must_be_in_headings_or_stubs = stub_list + heading_list
-        for timeval_col in timeval_list:
-            if timeval_col not in timeval_must_be_in_headings_or_stubs:
-                pxpyfactory.helpers.print_filter(f"WARNING: TIMEVAL column '{timeval_col}' is not included in DATA columns. This column will not be treated as a time variable.", 1)
-                timeval_list.remove(timeval_col)
-        
-        # Ensure correct formatting of content
-        for column in table_data.columns:
-            if column in data_list:
-                # Ensure all decimal commas are replaced with dots in data columns
-                table_data[column] = table_data[column].apply(lambda x: x.replace(',', '.') if isinstance(x, str) and ',' in x else x)
-                table_data[column] = table_data[column].apply(lambda x: x.replace(' ', '_') if isinstance(x, str) and ' ' in x else x)
-            else:
-                # Ensure all values in non-data columns are strings (to avoid issues with mixed types):
-                table_data[column] = table_data[column].apply(lambda x: str(x) if pd.notnull(x) else '')
-
-        return table_data, stub_list, heading_list, data_list, data_precision_list, data_units_list, timeval_list
-
+   
     # _____________________________________________________________________________
-    def _create_values_dict(self, table_data, data_list):
-        # Create a dictionary with unique values for each column
-        values_dict = {}
-        for column in table_data.columns:
-            if column not in data_list:
-            # Store unique values in column for use in VALUES-keywords:
-                values_dict[column] = list(pd.unique(table_data[column]))
-        return values_dict
-    
 
     # _____________________________________________________________________________
     # Update or add keyword values from _meta file (spesific for this data product - table_meta_px).
@@ -305,14 +337,15 @@ class PXDataProduct:
             keyword_with_scope = re.fullmatch(r'([^()]+)\(([^()]+)\)', keyword)
             if keyword_with_scope:
                 keyword = keyword_with_scope.group(1).strip()
-                scope_name = keyword_with_scope.group(2).strip()
-                if (
-                    (scope_name.startswith('"') and scope_name.endswith('"'))
-                    or (scope_name.startswith("'") and scope_name.endswith("'"))
-                ):
-                    scope_name = scope_name[1:-1].strip()
+                scope_text = keyword_with_scope.group(2).strip()
+                quotechar = "'" if scope_text.startswith("'") else '"'
+                scope_names = next(csv.reader([scope_text], skipinitialspace=True, quotechar=quotechar))
+                scope_names = [name.strip() for name in scope_names]
+                scope_name = scope_names[0] if len(scope_names) == 1 else scope_names
 
             if keyword in keywords:
+                if keyword == 'NOTE':
+                    keywords[keyword].scope_can_not_be_both_none_and_specific = False
                 if keywords[keyword].language_dependent and pxpyfactory.validation.valid_value(language):
                     keywords[keyword].set_value(value, language=language, scope_name=scope_name, value_none_to_empty_string=True) # Add value and language to the keyword instance
                 else:
@@ -321,6 +354,112 @@ class PXDataProduct:
                 pxpyfactory.helpers.print_filter(f"WARNING: Keyword '{keyword}' from spesific metadata not found in metadata base. This keyword will be ignored.", 1)
 
         return keywords
+
+    def _update_value_note_references(self, keywords, languages):
+        reference_languages = ['raw', None] + list(languages)
+        for keyword_name in ('VALUENOTE', 'VALUENOTEX'):
+            keyword = keywords.get(keyword_name)
+            if keyword is None or not keyword.scope_refs:
+                continue
+            original_scopes = keyword.scope_refs
+            keyword.scope_refs = []
+            for note_scope in original_scopes:
+                reference = note_scope.get_name(language='raw')
+                if not isinstance(reference, (list, tuple)) or len(reference) != 2:
+                    keyword.scope_refs.append(note_scope)
+                    continue
+                matching_scopes = [
+                    values_scope for values_scope in keywords['VALUES'].scope_refs
+                    if any(
+                        isinstance(name, str) and name.casefold() == reference[0].casefold()
+                        for name in (
+                            values_scope.get_name(language=language, strictly_enforce_language=True)
+                            for language in reference_languages
+                        )
+                    )
+                ]
+                if len(matching_scopes) != 1:
+                    raise ValueError(f"Unknown or ambiguous variable in {keyword_name}: {reference[0]}")
+                values_scope = matching_scopes[0]
+                value_lists = [
+                    values for language in reference_languages
+                    if isinstance(values := values_scope.get_value(language=language, strictly_enforce_language=True), (list, tuple))
+                ]
+                matching_indices = {
+                    index for values in value_lists for index, value in enumerate(values)
+                    if value == reference[1]
+                }
+                if not matching_indices:
+                    matching_indices = {
+                        index for values in value_lists for index, value in enumerate(values)
+                        if isinstance(value, str) and value.casefold() == reference[1].casefold()
+                    }
+                if len(matching_indices) != 1:
+                    raise ValueError(f"Unknown or ambiguous value in {keyword_name}({reference[0]}): {reference[1]}")
+                value_index = next(iter(matching_indices))
+                base_values = values_scope.get_value(language=None, strictly_enforce_language=False)
+                scope_name = [values_scope.get_name(language='raw'), base_values[value_index]]
+                target_scope = keyword.get_scope_ref(scope_name_to_match=scope_name, only_exact_match=True, create_if_not_exist=True)[0]
+                for language in reference_languages:
+                    note_text = note_scope.get_value(language=language, strictly_enforce_language=True)
+                    if note_text is not None:
+                        target_scope.set_value(value=note_text, language=language)
+                for language in [None] + list(languages):
+                    translated_values = values_scope.get_value(language=language, strictly_enforce_language=False)
+                    translated_name = values_scope.get_name(language=language, strictly_enforce_language=False)
+                    target_scope.set_name([translated_name, translated_values[value_index]], language=language)
+
+    def _update_data_note_cell_references(self, keywords, languages):
+        keyword = keywords.get('DATANOTECELL')
+        if keyword is None or not keyword.scope_refs:
+            return
+
+        reference_languages = ['raw', None] + list(languages)
+        heading_variables = [self.contvariable] + self.heading_list
+        values_keyword = keywords['VALUES']
+
+        for scope_ref in keyword.scope_refs:
+            reference = scope_ref.get_name(language='raw')
+            if not isinstance(reference, (list, tuple)) or len(reference) != len(heading_variables) + 1:
+                continue
+
+            resolved_values = []
+            for variable, reference_value in zip(heading_variables, reference[1:]):
+                if reference_value == '*':
+                    resolved_values.append(None)
+                    continue
+
+                matching_scopes = values_keyword.get_scope_ref(
+                    scope_name_to_match=variable,
+                    only_exact_match=True
+                )
+                if len(matching_scopes) != 1:
+                    raise ValueError(f"Unknown or ambiguous variable in DATANOTECELL: {variable}")
+                values_scope = matching_scopes[0]
+                matching_indices = {
+                    index for language in reference_languages
+                    for values in [values_scope.get_value(language=language, strictly_enforce_language=True)]
+                    if isinstance(values, (list, tuple))
+                    for index, value in enumerate(values)
+                    if isinstance(value, str) and value.casefold() == str(reference_value).casefold()
+                }
+                if len(matching_indices) != 1:
+                    raise ValueError(f"Unknown or ambiguous value in DATANOTECELL({variable}): {reference_value}")
+                value_index = next(iter(matching_indices))
+                resolved_values.append((values_scope, value_index, reference_value))
+
+            for language in [None] + list(languages):
+                localized_reference = [reference[0]]
+                for resolved_value in resolved_values:
+                    if resolved_value is None:
+                        localized_reference.append('*')
+                        continue
+                    values_scope, value_index, reference_value = resolved_value
+                    translated_values = values_scope.get_value(language=language, strictly_enforce_language=False)
+                    if not isinstance(translated_values, (list, tuple)) or value_index >= len(translated_values):
+                        raise ValueError(f"Missing translated value in DATANOTECELL: {reference_value}")
+                    localized_reference.append(translated_values[value_index])
+                scope_ref.set_name(scope_name=localized_reference, language=language)
 
     # _____________________________________________________________________________
     # Rename columns from table data based on values from _meta file (spesific for this data product - table_meta_cr).
@@ -381,7 +520,12 @@ class PXDataProduct:
             )
 
         table_meta['TYPE'] = _normalize_meta_text(table_meta['TYPE']).str.upper()
-        table_meta['KEYWORD'] = _normalize_meta_text(table_meta['KEYWORD']).str.upper()
+        keyword_text = _normalize_meta_text(table_meta['KEYWORD'])
+        table_meta['KEYWORD'] = keyword_text.str.upper()
+        note_scope_mask = (table_meta['TYPE'] == 'PX') & keyword_text.str.match(r'(?i)^(VALUENOTEX?|DATANOTECELL)\s*\(')
+        table_meta.loc[note_scope_mask, 'KEYWORD'] = keyword_text[note_scope_mask].str.replace(
+            r'^[^(]+', lambda match: match.group(0).upper(), regex=True
+        )
         table_meta['LANGUAGE'] = _normalize_meta_text(table_meta['LANGUAGE']).str.lower()
         table_meta.loc[table_meta['LANGUAGE'] == '', 'LANGUAGE'] = None
         table_meta['VALUE'] = _normalize_meta_text(table_meta['VALUE'])
@@ -461,6 +605,7 @@ class PXDataProduct:
         keywords['CONTACT'].strictly_enforce_scope = False
         keywords['CONTACT'].use_default_value_as_base = True # This must be set before setting separate values.
         keywords['CONTACT'].set_value_use_append = True # This must be set before setting separate values.
+        keywords['NOTE'].set_value_use_append = True
 
         # Due to a faulty need for only plain UNITS in addition to the others, it is added here.
         keywords['UNITS'].set_value('-')
@@ -518,35 +663,46 @@ class PXDataProduct:
     # To get the correct format all possible combinations of stub and heading values must be created, and merged with the data table.
     # Missing values are filled with the provided fill_value.
     def _get_lines_of_data_from_table(self, table_data, values_dict, stub_list, heading_list, data_list, fill_value):
-        # 1. Generate all possible combinations in the correct order
         stub_and_headings = stub_list + heading_list
-        all_combinations_of_stub_heading = pd.DataFrame(list(product(*[values_dict[axis] for axis in stub_and_headings])), columns=stub_and_headings)
-        pxpyfactory.helpers.print_filter(all_combinations_of_stub_heading, 3)
-        # 2. Merge with actual data
-        expanded_table_data = pd.merge(all_combinations_of_stub_heading, table_data, on=stub_and_headings, how='left').fillna(fill_value)
-        pxpyfactory.helpers.print_filter(expanded_table_data, 3)
 
-        # Keep only the first observation per axis combination (same behavior as aggfunc='first').
-        expanded_table_data = expanded_table_data.drop_duplicates(subset=stub_and_headings, keep='first')
+        stub_axis_values = [values_dict[axis] for axis in stub_list]
+        heading_axis_values = [values_dict[axis] for axis in heading_list]
 
+        stub_size = 1
+        for axis_values in stub_axis_values:
+            stub_size *= len(axis_values)
+        heading_size = 1
+        for axis_values in heading_axis_values:
+            heading_size *= len(axis_values)
+        pxpyfactory.helpers.print_filter(f"{self.tableid}: stub combinations = {stub_size:,}, heading combinations = {heading_size:,}", 2)
+
+        total_cells = stub_size * heading_size * max(len(data_list), 1)
+        if total_cells > pxpyfactory.config.defaults.MAX_DATA_CELLS:
+            pxpyfactory.helpers.print_filter(
+                f"ERROR: Table '{self.tableid}' would produce {total_cells:,} data cells "
+                f"(stub={stub_size:,} x heading={heading_size:,} x data_cols={len(data_list)}), "
+                f"which exceeds the limit of {pxpyfactory.config.defaults.MAX_DATA_CELLS:,}. Skipping this table.", 0)
+            return None
+
+        fill_str = str(fill_value)
         value_lookup = {}
-        for _, row in expanded_table_data.iterrows():
-            key = tuple(row[axis] for axis in stub_and_headings)
-            value_lookup[key] = {data_col: row[data_col] for data_col in data_list}
-
-        stub_combinations = list(product(*[values_dict[axis] for axis in stub_list]))
-        heading_combinations = list(product(*[values_dict[axis] for axis in heading_list]))
-        if not heading_combinations:
-            heading_combinations = [tuple()]
+        lookup_columns = stub_and_headings + data_list
+        for row in table_data[lookup_columns].itertuples(index=False, name=None):
+            key = tuple(fill_value if pd.isna(value) else value for value in row[:len(stub_and_headings)])
+            if key not in value_lookup:  # keep='first' behaviour
+                data_values = row[len(stub_and_headings):]
+                value_lookup[key] = {
+                    data_col: fill_str if pd.isna(value) else str(value)
+                    for data_col, value in zip(data_list, data_values)
+                }
 
         data_lines = []
-        for stub_combination in stub_combinations:
+        for stub_combination in product(*stub_axis_values):
             row_values = []
             for data_col in data_list:
-                for heading_combination in heading_combinations:
-                    key = tuple(stub_combination) + tuple(heading_combination)
-                    value = value_lookup.get(key, {}).get(data_col, fill_value)
-                    row_values.append(str(value))
+                for heading_combination in (product(*heading_axis_values) if heading_axis_values else [tuple()]):
+                    key = stub_combination + heading_combination
+                    row_values.append(value_lookup.get(key, {}).get(data_col, fill_str))
             data_lines.append(' '.join(row_values))
 
         return data_lines

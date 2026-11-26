@@ -1,4 +1,5 @@
 import pandas as pd
+from concurrent.futures import ThreadPoolExecutor
 import pxpyfactory.keyword
 import pxpyfactory.file_io
 import pxpyfactory.helpers
@@ -64,21 +65,30 @@ def prepare_data_products(common_meta_filepath, input_path):
                     data_products.loc[len(data_products)] = new_row
                     existing_tableids.add(file_parts[0].lower())
 
+    # Keep the original file/table name before TABLEID is shortened below.
+    data_products['TABLEID_RAW'] = data_products['TABLEID']
+    data_products['TABLEID'] = data_products['TABLEID'].astype(str).str.replace(r'(?i)_prepub$', '', regex=True)
+    logical_tableids = data_products['TABLEID'].astype(str).str.lower()
+    is_prepub = data_products['TABLEID_RAW'].astype(str).str.lower().str.endswith('_prepub')
+    prepub_tableids = logical_tableids[is_prepub]
+    data_products = data_products[is_prepub | ~logical_tableids.isin(prepub_tableids)].copy()
+    data_products['TABLEID']     = data_products['TABLEID'].apply(pxpyfactory.helpers.shorten_tableid)
+
     # Filter based on command line arguments
     force_build_arg = pxpyfactory.helpers.get_input_args('build')
     if force_build_arg is None:
         data_products['FORCE_BUILD'] = None
     elif force_build_arg == 'all':
         data_products['FORCE_BUILD'] = True
+    elif force_build_arg == 'ost':
+        data_products['FORCE_BUILD'] = data_products['TABLEID_RAW'].astype(str).str.lower().str.startswith('ost_')
     else:
         data_products['FORCE_BUILD'] = False
         data_products.loc[data_products['TABLEID'] == force_build_arg, 'FORCE_BUILD'] = True
         data_products.loc[data_products['TABLEID_RAW'] == force_build_arg, 'FORCE_BUILD'] = True
+        data_products.loc[data_products['TABLEID_RAW'].astype(str).str.replace(r'(?i)_prepub$', '', regex=True) == force_build_arg, 'FORCE_BUILD'] = True
     # Remove data products where FORCE_BUILD is not True or None
     data_products = data_products[data_products['FORCE_BUILD'] != False]
-
-    data_products['TABLEID_RAW'] = data_products['TABLEID']
-    data_products['TABLEID'] = data_products['TABLEID'].apply(pxpyfactory.helpers.shorten_tableid)
 
     pxpyfactory.helpers.print_filter('Data products / tables to create px-files from:', 0)
     pxpyfactory.helpers.print_filter(data_products[['SUBJECT-CODE', 'SUBJECT-AREA', 'SUBJECT', 'TABLEID', 'TITLE']], 0)
@@ -89,6 +99,11 @@ def prepare_data_products(common_meta_filepath, input_path):
 # Prepare alias folder names from Excel sheets - common for all data products.
 def prepare_alias(common_meta_filepath, language_preference_order):
     alias = pxpyfactory.file_io.file_read(common_meta_filepath, sheet_name='folder-alias')
+    # subject_area_file = pxpyfactory.config.paths.SUBJECT_AREA_FILE
+    # subject_alias_file = pxpyfactory.config.paths.SUBJECT_ALIAS_FILE
+    # # FORTSETT HER #
+    # alias = pxpyfactory.file_io.file_read(subject_alias_file)
+
     pxpyfactory.helpers.print_filter('Alias table:', 4)
     pxpyfactory.helpers.print_filter(alias, 4)
 
@@ -121,6 +136,8 @@ def prepare_alias(common_meta_filepath, language_preference_order):
             alias[language_col] = alias[language_col].where(alias[language_col].apply(pxpyfactory.validation.valid_value), alias[fallback_lang])
         alias[language_col] = alias[language_col].where(alias[language_col].apply(pxpyfactory.validation.valid_value), alias['CODE'])
 
+    pxpyfactory.helpers.print_filter(f"--- Prepared alias table: {alias.shape}", 2)
+    pxpyfactory.helpers.print_filter(alias, 2)
     return alias
 
 
@@ -152,6 +169,7 @@ def update_folder_structure(data_products_df, alias_df, output_path, language_pr
                 folders_in_path.append(folder)
     path_list = [output_path + '/' + folder for folder in folders_in_path]
     languages = [language.lower() for language in language_preference_order]
+    alias_writes = []
     for path in path_list:
         leaf = path.rsplit('/', 1)[-1]
         for language in languages:
@@ -160,7 +178,10 @@ def update_folder_structure(data_products_df, alias_df, output_path, language_pr
             if (leaf in alias_df['CODE'].values) and (language_col in alias_df.columns):
                 alias_value = alias_df.loc[alias_df['CODE'] == leaf, language_col].iloc[0]
             file_path = path + '/' + 'alias_' + language + '.txt'
-            pxpyfactory.file_io.file_write(file_path, alias_value)
+            alias_writes.append((file_path, alias_value))
+
+    with ThreadPoolExecutor(max_workers=20) as executor:
+        list(executor.map(lambda args: pxpyfactory.file_io.file_write(*args), alias_writes))
 
 
 # Prepare general metadata from Excel sheets - common for all data products.
@@ -198,8 +219,6 @@ def prepare_keywords_base(common_meta_filepath):
         )
 
         pxpyfactory.helpers.print_filter(
-            f"Keyword: {keyword} - created with default_value: {default_value} (type: {type(default_value)} ), while value_type: {value_type}",
-            4,
-        )
+            f"Keyword: {keyword} - created with default_value: {default_value} (type: {type(default_value)} ), while value_type: {value_type}", 4)
 
     return keywords_base

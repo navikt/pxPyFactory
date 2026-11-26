@@ -135,6 +135,8 @@ class Keyword:
     # Handle strings with the splitting char as a list of multiple values.
     def _split_if_str_with_char(self, input_value, char):
         if isinstance(input_value, str) and char in input_value:
+            if self.name == 'LANGUAGES':
+                print(f"Splitting LANGUAGES value: {input_value} by char: {char} -> {input_value.split(char)} -> {self._coerce_value(input_value.split(char))}")
             return self._coerce_value(input_value.split(char))
         return self._coerce_value(input_value)
     
@@ -323,7 +325,8 @@ class Keyword:
                                 break # Only use the first None scope that has a value, if there are multiple None scopes.
                     scope_name = scope_ref.get_name(language=language, strictly_enforce_language=self.strictly_enforce_language)
                     if self.use_default_value_as_base or self.set_value_use_append:
-                        value = self._merge_value(value)
+                        separator = '##' if self.name == 'NOTE' else ' '
+                        value = self._merge_value(value, separator=separator)
                     lines.append(self._to_px_line(language=language, main_language=main_language, scope_name=scope_name, value=value))
         else:
             if self.mandatory: # If the keyword is mandatory, but the value is empty
@@ -342,6 +345,8 @@ class Keyword:
     # If the value is a list of values (due to append), we will merge it into a single string.
     # If use_default_value_as_base is True, default value will be merged with value.
     def _merge_value(self, value, separator=' '):
+        if value is None and self.use_default_value_as_base:
+            return self.default_value
         value_is_list = isinstance(value, (list, tuple))
         if value_is_list:
             # Remove None and empty values from the list, and convert all values to stripped strings.
@@ -384,7 +389,9 @@ class Keyword:
             return str(value)
         if value is None:
             return "\"\""
-        
+        if value_type is bool:
+            return "YES" if value else "NO"
+                
         # Spesific handling of TLIST in TIMEVAL keyword, which should not be quoted in the px file, even though it is a string.
         if self.name == "TIMEVAL" and isinstance(value, str) and value.startswith("TLIST("):
             return f"{str(value)}"

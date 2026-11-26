@@ -6,7 +6,7 @@ import pxpyfactory.helpers
 class SavedQueryGenerator:
     
     def __init__(self, data_product):
-        self.table_id = data_product.tableid
+        self.table_id = data_product.keywords['MATRIX'].get_value()
         self.table_meta_sq = data_product.table_meta_sq.copy()
         self.stub_list = data_product.stub_list
         self.heading_list = data_product.heading_list

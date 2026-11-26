@@ -1,17 +1,21 @@
 _ignored_by_git/
-
-# Output folder content
-pxpyfactory/__pycache__/
+.venv
+.venv314
+.vscode
 
 input_bucket/*
 !input_bucket/.gitkeep
-!input_bucket/*.xlsx
-!input_bucket/stats/
-input_bucket/stats/*
-!input_bucket/stats/*.csv
+# !input_bucket/*.xlsx
+# !input_bucket/stats/
+# input_bucket/stats/*
+# !input_bucket/stats/*.csv
 
 output_bucket/*
 !output_bucket/.gitkeep
+
+tests/*
+
+pxpyfactory/__pycache__/
 
 ~$*
 

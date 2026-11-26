@@ -3,6 +3,7 @@ kind: Naisjob
 metadata:
   labels:
     team: statistikkbank
+    systemkatalog.nav.no/system: SK-754
   name: pxpyfactory-job
   namespace: statistikkbank
 spec:

@@ -1,4 +1,5 @@
 {
+    "files.eol": "\n",
     "python-envs.pythonProjects": [
         {
             "path": ".",
@@ -9,5 +10,6 @@
     "cloudcode.project": "statistikkbank-dev-e972",
     "cloudcode.beta.dataprocRegion": "europe-north1",
     "cloudcode.yaml.enableKubernetesSupport": false,
-    "cloudcode.yaml.clusterResourceCompletion": false
+    "cloudcode.yaml.clusterResourceCompletion": false,
+    "python.terminal.useEnvFile": true
 }

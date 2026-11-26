@@ -1,3 +1,4 @@
+import time
 import pxpyfactory.config
 import pxpyfactory.helpers
 from google.cloud import storage
@@ -91,24 +92,44 @@ def _read_file(file_path, download_as_bytes=False):
         if file_blob is None:
             pxpyfactory.helpers.print_filter(f"File not found: {file_path}", 1)
             return None
+    #     if download_as_bytes:
+    #         content = file_blob.download_as_bytes()
+    #     else:
+    #         content = file_blob.download_as_text()
+    #     return content
+    # except Exception as e:
+    #     pxpyfactory.helpers.print_filter(f"Error reading file {file_path}: {e}", 1)
+    #     return None
+
+        content_bytes = file_blob.download_as_bytes()
         if download_as_bytes:
-            content = file_blob.download_as_bytes()
-        else:
-            content = file_blob.download_as_text()
-        return content
+            return content_bytes
+        
+        for encoding in ("utf-8", "cp1252", "iso-8859-1"):
+            try:
+                return content_bytes.decode(encoding)
+            except UnicodeDecodeError:
+                pxpyfactory.helpers.print_filter(f"Failed decoding {file_path} with {encoding}", 2)
+
+        raise UnicodeDecodeError("unknown", b"", 0, 0, "Unable to decode file with supported encodings")
+
     except Exception as e:
         pxpyfactory.helpers.print_filter(f"Error reading file {file_path}: {e}", 1)
         return None
-
 # _____________________________________________________________________________
-def _write_file(file_path, content):
-    try:
-        file_blob = _get_file_blob(file_path, with_metadata=False)
-        file_blob.upload_from_string(str(content))
-        return True
-    except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error writing file {file_path}: {e}", 1)
-        return False
+def _write_file(file_path, content, max_retries=3, timeout=600):
+    for attempt in range(1, max_retries + 1):
+        try:
+            file_blob = _get_file_blob(file_path, with_metadata=False)
+            file_blob.upload_from_string(str(content), timeout=timeout)
+            return True
+        except Exception as e:
+            if attempt < max_retries:
+                pxpyfactory.helpers.print_filter(f"Retrying write of file {file_path} after error (attempt {attempt}/{max_retries}): {e}", 2)
+                time.sleep(2 ** attempt)
+            else:
+                pxpyfactory.helpers.print_filter(f"Error writing file {file_path}: {e}", 1)
+                return False
 
 # _____________________________________________________________________________
 def delete_content_in_path(folder_path):

@@ -2,12 +2,39 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "enkel Debug wth args",
+            "name": "Debug - clean, enkel, 4, test",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run.py",
+            "console": "integratedTerminal",
+            "args": ["clean", "source=folder", "build=OST_ENKEL_TEST_PREPUB", "print=4", "test"],
+            "justMyCode": false
+        },
+        {
+             "name": "enkel Debug wth args",
             "type": "python",
             "request": "launch",
             "program": "${workspaceFolder}/run.py",
             "console": "integratedTerminal",
             "args": ["build=enkel", "print=5", "no_deploy"],
+            "justMyCode": false
+        },
+        {
+            "name": "Debug hierarchy",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run.py",
+            "console": "integratedTerminal",
+            "args": ["build=ARBIND_STATISTIKKBANK_ENHET", "print=5", "no_deploy", "only_no", "source=folder"],
+            "justMyCode": false
+        },
+        {
+            "name": "Debug prikk",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run.py",
+            "console": "integratedTerminal",
+            "args": ["build=Prikkeeksempel", "print=5", "no_deploy", "only_no", "source=folder"],
             "justMyCode": false
         },
         {

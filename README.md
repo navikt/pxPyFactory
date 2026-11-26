@@ -12,6 +12,10 @@ Prosjektet leser metadata og tabellfiler, og produserer:
 
 Kjøringen er inkrementell: hvis input ikke har endret seg siden forrige kjøring, hopper den over unødvendig bygging.
 
+Duplikate `MATRIX`-verdier i samme kjøring får `X` til verdien er unik, for eksempel
+`00000X` og `00000XX`. Filnavn, `TABLEID` og Saved Query følger den nye verdien.
+Eksisterende filer fra tidligere kjøringer sjekkes ikke.
+
 ## Kjøreflyt
 
 1. `run.py` kaller `pxpyfactory.__main__.go()`.
@@ -42,23 +46,26 @@ I GCS-modus brukes bucket-navn fra config:
 
 Samme sti-logikk gjelder her: `px/` og `sq/` rutes til output, resten til input.
 
-### Bytte backend
+### Automatisk valg av lagring
 
-Bytt import i `pxpyfactory/file_io.py`:
+Ved oppstart velges GCS når `KUBERNETES_SERVICE_HOST` er satt.
+Det dekker kjøring i Kubernetes, inkludert Union/Flyte og Nais.
+Ellers brukes lokale `input_bucket/` og `output_bucket/`.
+Samme backend brukes for lesing, skriving og produksjonslogg.
+Valget vises som `Storage: local folders` eller `Storage: GCS buckets`.
+Lokal modus initialiserer ikke GCS-klienten og krever ikke Google-pålogging.
+Feil ved initialisering av GCS stopper kjøringen, uten fallback til lokale filer.
 
-Lokal:
+Du kan overstyre valget uten å endre kode:
 
-```python
-# import pxpyfactory.file_io_gcs as _backend
-import pxpyfactory.file_io_local as _backend
+```powershell
+.\.venv\Scripts\python.exe run.py local source=folder build=ost no_deploy print=2
 ```
 
-GCS:
-
-```python
-import pxpyfactory.file_io_gcs as _backend
-# import pxpyfactory.file_io_local as _backend
-```
+`local` eller `local=true` tvinger lokal lagring. `local=false` tvinger GCS.
+Fra Python brukes `PXMain().run({"local": True, ...})`.
+Bruk `no_deploy` ved lokal testing: valg av lagring slår ikke av deploy.
+Outputfiler med samme navn kan bli overskrevet. `clean` sletter output i valgt backend.
 
 ## Viktige inputfiler
 
@@ -73,11 +80,17 @@ import pxpyfactory.file_io_gcs as _backend
 
 ## Kolonnevalg fra _meta (CS)
 
-Valg av `DATA`, `STUB`, `HEADING` og `TIMEVAL` hentes nå primært fra tabellspesifikk metadata i `*_meta.csv` (ikke fra kolonnefeltene i Excel-arket for dataprodukter).
+Kolonnevalg, verdi-formatering og behandling av språkkolonner ligger i
+`pxpyfactory/columns.py`. Testene kjøres med
+`python -m unittest discover -s tests -p test_columns.py`.
+
+Når `*_meta.csv` inneholder `TYPE=CS`, brukes bare kolonnene angitt i `DATA`,
+`STUB`, `HEADING`, `TIMEVAL` og eventuelt `HIERARCHY`. Andre inputkolonner ignoreres.
+Språkvarianter som `FYLKE__EN` brukes fortsatt som oversettelser av valgte kolonner.
 
 I `*_meta.csv` brukes rader med `TYPE=CS` og kolonnene:
 
-- `KEYWORD` (`DATA`, `STUB`, `HEADING`, `TIMEVAL`)
+- `KEYWORD` (`DATA`, `STUB`, `HEADING`, `TIMEVAL`, `HIERARCHY`)
 - `VALUE` (kommaseparert liste)
 
 Eksempel:
@@ -107,9 +120,9 @@ Eksempel:
 
 Fallback-regler:
 
-- Hvis `DATA` mangler i `CS`, velges datakolonne(r) automatisk basert på antall unike verdier.
-- Hvis `STUB` mangler i `CS`, velges første tilgjengelige ikke-data-kolonne.
-- Hvis `HEADING` mangler i `CS`, brukes resterende kolonner som `HEADING`.
+- Når CS-rader finnes, må `DATA` angi minst én kolonne. Ukjente kolonnenavn gir feil.
+- `TIMEVAL` og siste nivå i `HIERARCHY` legges i `HEADING` hvis de ikke allerede er plassert i `STUB` eller `HEADING`.
+- Når ingen CS-rader finnes, beholdes automatisk valg: datakolonne velges etter navnehint eller antall unike verdier, første øvrige kolonne blir `STUB`, og resten blir `HEADING`.
 - Hvis antall precision/enheter ikke matcher antall data-kolonner, fylles resterende med `None`.
 
 ## Kjøring fra terminal
@@ -162,6 +175,7 @@ python run.py deploy environment=dev branch=main
 
 ## Støttede argumenter
 
+- `local` / `local=true` / `local=false`: overstyr automatisk valg av lokal lagring eller GCS
 - `build=all`: bygg alle tabeller
 - `build=<TABLEID eller TABLEID_RAW>`: bygg kun én tabell
 - `clean`: slett innhold i output/sq før bygg
