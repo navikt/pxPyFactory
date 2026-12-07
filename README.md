@@ -78,6 +78,87 @@ Outputfiler med samme navn kan bli overskrevet. `clean` sletter output i valgt b
 	- `<input-bucket>/stats/*.csv`
 	- `<input-bucket>/stats/*_meta.csv`
 
+For `SUBJECT` (undermappen for PX-filen) i tabellmetadata velges verdien
+uten språk først, deretter språkene i felles `language_preference_order`
+(fra `LANGUAGE` og `LANGUAGES`), og til slutt et annet språk.
+Med rekkefølgen `no`, `en` blir prioriteten default, norsk, engelsk, andre språk.
+For andre språk brukes det første tilgjengelige språket. Ved flere rader for samme
+språk brukes den siste raden. Dette endrer ikke PX-verdiene for `SUBJECT-AREA`
+eller `SUBJECT-CODE`.
+
+Mappenavn for `SUBJECT-AREA` og valgt `SUBJECT` slås opp i arket `folder-alias`
+i `common_meta.xlsx`. Treff på `CODE` brukes først, deretter treff på
+oversettelser i `language_preference_order`, og til slutt andre språk i arket.
+Ved treff brukes `CODE` som mappenavn. Uten treff brukes metadata-verdien direkte.
+Mappenavnene får små bokstaver; aliastekstene og filnavnene beholder skrivemåten.
+Dette gjelder også undermappen for Saved Query-filer.
+
+Aliasoversikten leses før tabellene bygges. Aliasfiler oppdateres når det er
+skrevet PX-filer, fellesmetadata er endret, eller `clean` er satt.
+Endringer i fellesmetadata utløser ny bygging av valgte tabeller.
+Eksisterende filer og mapper flyttes eller slettes ikke automatisk.
+Bruk `build=all` for å bygge alle tabeller med det nye mappevalget.
+
+## Utelat en tabell fra bygging (CONTROL)
+
+Legg til denne raden i tabellens `*_meta.csv` for å hoppe over tabellen:
+
+```csv
+TYPE;KEYWORD;VALUE;LANGUAGE
+CONTROL;BUILD;NO;
+```
+
+Bruk samme skilletegn som resten av metadatafilen. `YES` eller ingen `CONTROL;BUILD`-rad
+betyr at tabellen bygges som normalt. Bokstavstørrelse og omkringliggende mellomrom
+ignoreres. Ugyldig eller tom verdi og flere `CONTROL;BUILD`-rader gir feil.
+
+`NO` gjelder også ved tvungen bygging, som `build=all`. Tabellen hoppes over med en
+infomelding før datafilen leses. `CONTROL` skrives ikke til PX-filen og påvirker ikke
+kolonnevalget.
+
+Eksisterende outputfiler slettes ikke av denne innstillingen. En tidligere publisert
+tabell fjernes derfor ikke automatisk. Ved kjøring med `clean` tømmes output som vanlig,
+og tabellen blir ikke bygget på nytt.
+
+## Tekst og boolean i PX-metadata
+
+Typen i arket `metadata-default` i `common_meta.xlsx` styrer hvordan verdier skrives.
+For blandingstypen `{YES,NO,text}` blir `YES` og `NO` tolket som boolean og skrevet
+uten anførselstegn. Store/små bokstaver og omkringliggende mellomrom ignoreres.
+Andre verdier beholdes som tekst med anførselstegn, også `TRUE`, `FALSE`, `1` og `0`.
+Rene teksttyper (`text`/`str`) beholder dagens behandling.
+
+Eksempler på PX-output:
+
+```text
+ELIMINATION("FYLKE")=YES;
+ELIMINATION("FYLKE")=NO;
+ELIMINATION("FYLKE")="00 I alt";
+```
+
+Navnet i parentes skrives alltid som tekst. Typen skal fortsatt være
+`{YES,NO,text}` for `ELIMINATION`, ikke en ren boolean-type.
+
+## Standardvisning (SQ)
+
+SQ-rader i tabellmetadata bestemmer hvor mange verdier som velges når tabellen åpnes:
+
+- Et positivt tall velger de første N verdiene.
+- Et negativt tall velger de siste N verdiene.
+- `0` gir et tomt verdiutvalg og fjerner dimensjonen fra tabellplasseringen.
+
+Eksempel med kolonnerekkefølgen `TYPE;KEYWORD;LANGUAGE;VALUE`:
+
+```csv
+SQ;FYLKE;;0
+```
+
+For at PxWeb skal godta det tomme utvalget, må dimensjonen kunne utelates via
+`ELIMINATION` i PX-filen. For eksempel bruker `ELIMINATION("fylke")="00 I alt";`
+en eksisterende totalverdi, mens `ELIMINATION("fylke")=YES;` summerer verdiene.
+SQ-innstillingen oppretter ikke totalverdier og endrer ikke PX-dataene.
+Cellegrensen gjelder fortsatt for de øvrige dimensjonene.
+
 ## Kolonnevalg fra _meta (CS)
 
 Kolonnevalg, verdi-formatering og behandling av språkkolonner ligger i
@@ -87,6 +168,8 @@ Kolonnevalg, verdi-formatering og behandling av språkkolonner ligger i
 Når `*_meta.csv` inneholder `TYPE=CS`, brukes bare kolonnene angitt i `DATA`,
 `STUB`, `HEADING`, `TIMEVAL` og eventuelt `HIERARCHY`. Andre inputkolonner ignoreres.
 Språkvarianter som `FYLKE__EN` brukes fortsatt som oversettelser av valgte kolonner.
+Dette gjelder CS-rader for kolonnevalg. SORT-rader alene endrer ikke automatisk
+kolonnevalg.
 
 I `*_meta.csv` brukes rader med `TYPE=CS` og kolonnene:
 
@@ -118,6 +201,41 @@ Eksempel:
 - `data_precision_list`: `0`
 - `data_units_list`: `personer`
 
+## Sortering av dimensjonsverdier
+
+Legg til én CS-rad per dimensjon i tabellens `*_META.csv`. Med kolonnerekkefølgen
+`TYPE;KEYWORD;SCOPE;LANGUAGE;VALUE;DVH_LASTET_TID`:
+
+```csv
+"CS";"SORT(navarende_fylke_navn)";"";"";"I alt,ASC,Ukjent";""
+"CS";"SORT(aar)";"";"";"DESC";""
+```
+
+Bruk samme kolonner og skilletegn som resten av metadatafilen. SCOPE og LANGUAGE
+brukes ikke av SORT. Kolonnenavnet er inputkolonnen uten eventuelt språksuffiks,
+ikke visningsnavnet fra CR-metadata.
+
+- `ASC` sorterer alfabetisk etter norsk rekkefølge: A–Z, Æ, Ø, Å.
+- `DESC` gir motsatt alfabetisk rekkefølge.
+- Navngitte verdier før ASC eller DESC plasseres først, i oppgitt rekkefølge.
+- Navngitte verdier etter ASC eller DESC plasseres sist, i oppgitt rekkefølge.
+  `I alt,ASC,Ukjent` plasserer «I alt» først, sorterer resten alfabetisk og
+  plasserer «Ukjent» sist. `I alt,Ukjent,ASC` plasserer fortsatt begge først.
+- Regelen må inneholde nøyaktig én ASC eller DESC. En navngitt verdi kan bare
+  forekomme én gang, også når verdier plasseres både først og sist.
+- Store/små bokstaver og omkringliggende mellomrom ignoreres ved matching.
+- Sorteringen bruker grunnkolonnens verditekster og samme rekkefølge for alle
+  språk og dataceller. Den oversetter ikke sorteringsregelen til andre språk.
+- Tall sorteres som tekst, ikke numerisk: `10` kommer før `2` ved ASC.
+- Kolonner uten SORT beholder rekkefølgen verdiene først forekommer i input.
+
+Ugyldige SORT-rader gir en warning og ignoreres uten å stoppe produksjonen.
+Dette gjelder ukjent dimensjon eller navngitt verdi, ugyldig syntaks, manglende
+eller flere ASC/DESC, tomme eller gjentatte navngitte verdier og sortering av
+hierarkidimensjoner.
+Ved flere SORT-rader for samme dimensjon brukes den første gyldige raden;
+senere rader gir en warning. Rader for andre dimensjoner behandles fortsatt.
+
 Fallback-regler:
 
 - Når CS-rader finnes, må `DATA` angi minst én kolonne. Ukjente kolonnenavn gir feil.
@@ -126,6 +244,11 @@ Fallback-regler:
 - Hvis antall precision/enheter ikke matcher antall data-kolonner, fylles resterende med `None`.
 
 ## Kjøring fra terminal
+
+`LAST-UPDATED` i PX-metadata godtar `YYYY-MM-DD hh:mm:ss` og `YYYYMMDD hh:mm`.
+Verdien skrives som `YYYYMMDD hh:mm`; sekunder utelates. Ugyldige datoer gir en
+advarsel og ignoreres, uten å overskrive eksisterende verdi eller standardverdien
+fra inputfilens sist endret-tid.
 
 Eksempler under er for PowerShell på Windows.
 

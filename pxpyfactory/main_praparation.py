@@ -121,6 +121,7 @@ def prepare_alias(common_meta_filepath, language_preference_order):
     # Remove rows with no valid CODE or no valid value in any language column
     has_valid_lang = alias[lang_cols].apply(lambda row: row.apply(pxpyfactory.validation.valid_value).any(), axis=1)
     alias = alias[alias['CODE'].apply(pxpyfactory.validation.valid_value) & has_valid_lang].copy()
+    alias['CODE'] = alias['CODE'].astype(str).str.strip().str.lower()
 
     # Merge rows with same CODE: use first valid value per language column
     def first_valid(series):
@@ -139,6 +140,23 @@ def prepare_alias(common_meta_filepath, language_preference_order):
     pxpyfactory.helpers.print_filter(f"--- Prepared alias table: {alias.shape}", 2)
     pxpyfactory.helpers.print_filter(alias, 2)
     return alias
+
+
+def get_folder_name(value, alias_df, language_preference_order):
+    if not pxpyfactory.validation.valid_value(value):
+        return None
+    name = str(value).strip().lower()
+    if alias_df.empty:
+        return name
+
+    preferred_columns = [language.upper() for language in language_preference_order]
+    for column in dict.fromkeys(['CODE', *preferred_columns, *alias_df.columns]):
+        if column not in alias_df.columns:
+            continue
+        matches = alias_df[column].astype(str).str.strip().str.lower() == name
+        if matches.any():
+            return str(alias_df.loc[matches, 'CODE'].iloc[0]).strip().lower()
+    return name
 
 
 # Create the folder structure to put the PX files in.
@@ -175,7 +193,7 @@ def update_folder_structure(data_products_df, alias_df, output_path, language_pr
         for language in languages:
             alias_value = leaf
             language_col = language.upper()
-            if (leaf in alias_df['CODE'].values) and (language_col in alias_df.columns):
+            if not alias_df.empty and (leaf in alias_df['CODE'].values) and (language_col in alias_df.columns):
                 alias_value = alias_df.loc[alias_df['CODE'] == leaf, language_col].iloc[0]
             file_path = path + '/' + 'alias_' + language + '.txt'
             alias_writes.append((file_path, alias_value))

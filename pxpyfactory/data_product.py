@@ -1,6 +1,7 @@
 import re
 import copy
 import csv
+from datetime import datetime
 import pandas as pd
 from hashlib import sha256
 from itertools import product
@@ -11,6 +12,7 @@ import pxpyfactory.saved_query
 import pxpyfactory.helpers
 import pxpyfactory.validation
 import pxpyfactory.keyword_contact
+import pxpyfactory.main_praparation
 # import pxpyfactory.multilingual_column_value
 
 
@@ -63,17 +65,21 @@ class PXDataProduct:
         # self.fill_value          = None # Value used to fill empty cells in data table; this is needed to be able to get unique values for each column without losing information about empty cells, and must be set before preparing the data lines from the data table
 
     # _____________________________________________________________________________
-    def create_px_content(self):
+    def create_px_content(self) -> bool | None:
+        """Return True on success, False on failure, or None for CONTROL BUILD=NO."""
         pxpyfactory.helpers.print_filter(f"{self.tableid} {self.table_name}", 1)
+
+        table_meta = pxpyfactory.file_io.file_read(self.table_meta_path)
+        table_meta_cs, table_meta_px, table_meta_cr, self.table_meta_sq, build_enabled = self._extract_table_metadata(table_meta)
+        if not build_enabled:
+            pxpyfactory.helpers.print_filter(f"INFO: CONTROL BUILD=NO for table '{self.tableid}'. Skipping this table.", 0)
+            return None
 
         if not pxpyfactory.file_io.file_exists(self.table_path):
             pxpyfactory.helpers.print_filter(f"WARNING: No data found. Skipping this data product / table.", 1)
             return False
         
         table_data = pxpyfactory.file_io.file_read(self.table_path) # Fetch data table from .parquet or .csv file
-
-        table_meta = pxpyfactory.file_io.file_read(self.table_meta_path) # Read spesific metadata from .csv-file if it exists
-        table_meta_cs, table_meta_px, table_meta_cr, self.table_meta_sq = self._extract_table_metadata(table_meta) # Extract spesific metadata from table_meta
 
         table_data, self.language_values_dict = pxpyfactory.columns.prepare_language_columns(
             table_data,
@@ -91,6 +97,13 @@ class PXDataProduct:
             hierarchy_list,
             table_meta_px,
             self.language_values_dict
+        )
+        pxpyfactory.columns.sort_dimension_values(
+            self.values_dict,
+            self.language_values_dict,
+            table_meta_cs,
+            hierarchy_list,
+            self.tableid,
         )
 
         # Update keyword instances with spesific metadata for this data product.
@@ -140,8 +153,8 @@ class PXDataProduct:
             if contents is not None:
                 keywords['CONTENTS'].set_value(f'{matrix}: {contents}', language=language)
         keywords['TABLEID'].set_value(matrix)
-        self.sqa_output_path = "/".join([self.main_app.sq_output_path, matrix[0], matrix + '.sqa'])
-        self.sqs_output_path = "/".join([self.main_app.sq_output_path, matrix[0], matrix + '.sqs'])
+        self.sqa_output_path = "/".join([self.main_app.sq_output_path, matrix[0].lower(), matrix + '.sqa'])
+        self.sqs_output_path = "/".join([self.main_app.sq_output_path, matrix[0].lower(), matrix + '.sqs'])
 
         # Get px-lines for all keywords. Requested languages are included. Main language is included if that language should be without language tag in the .px file.
         meta_lines = self._get_all_px_lines_from_keywords(keywords, output_languages, output_main_language)
@@ -155,7 +168,15 @@ class PXDataProduct:
         # Combine meta lines and data lines into final list of lines to be written to .px file
         self.list_of_lines = meta_lines + ['DATA='] + data_lines + [';']
 
-        self.px_output_path = "/".join(x for x in [self.main_app.output_path, (keywords['SUBJECT-AREA'].get_value() or None), (self.subject or None), matrix + '.px'] if x is not None) # Create output path for .px file based on subject area and subject from keywords
+        folders = [
+            pxpyfactory.main_praparation.get_folder_name(
+                value, self.main_app.alias_df, self.main_app.language_preference_order
+            )
+            for value in (keywords['SUBJECT-AREA'].get_value(), self.subject)
+        ]
+        self.px_output_path = "/".join(
+            [self.main_app.output_path, *(folder for folder in folders if folder), matrix + '.px']
+        )
 
         self.keywords = keywords # Store keywords in self to be able to use them later when creating Saved Query files (.sqa and .sqs)
         
@@ -321,6 +342,7 @@ class PXDataProduct:
     # For each row in table_meta_px, the value and language are added to the corresponding keyword instance in keywords.
     # If the keyword from table_meta_px is not found in keywords, a warning is printed and the keyword is ignored.
     def _update_standalone_keywords(self, keywords, table_meta_px):
+        subject_values = {}
         for _, row in table_meta_px.iterrows():
             keyword = row['KEYWORD']
             scope_name = None
@@ -330,7 +352,8 @@ class PXDataProduct:
                 value = pxpyfactory.keyword_contact.shape_to_px(value) # Ensure correct formatting of contact information.
             elif keyword == 'SUBJECT':
                 # This is not a PX keyword. It is used to set the subgroup of SUBJECT-AREA and output path.
-                self.subject = value # Set subject name for later use creating output path for .px file.
+                language = language if pxpyfactory.validation.valid_value(language) else None
+                subject_values[language] = value
                 continue
 
             # Check if keyword has a scope in parentheses, for example "VALUES(COLUMN1)". If it does, extract the keyword and scope name.
@@ -344,6 +367,17 @@ class PXDataProduct:
                 scope_name = scope_names[0] if len(scope_names) == 1 else scope_names
 
             if keyword in keywords:
+                if keyword == 'LAST-UPDATED' and value:
+                    value = value.strip()
+                    date_format = '%Y-%m-%d %H:%M:%S' if '-' in value[:10] else '%Y%m%d %H:%M'
+                    try:
+                        value = pxpyfactory.validation.get_time_formatted(datetime.strptime(value, date_format))
+                    except ValueError:
+                        pxpyfactory.helpers.print_filter(
+                            f"WARNING: Invalid LAST-UPDATED '{value}' for table '{self.table_filename}' "
+                            f"(scope={scope_name}). Expected YYYY-MM-DD hh:mm:ss or YYYYMMDD hh:mm. Ignoring metadata value.", 0
+                        )
+                        continue
                 if keyword == 'NOTE':
                     keywords[keyword].scope_can_not_be_both_none_and_specific = False
                 if keywords[keyword].language_dependent and pxpyfactory.validation.valid_value(language):
@@ -352,6 +386,12 @@ class PXDataProduct:
                     keywords[keyword].set_value(value, scope_name=scope_name, value_none_to_empty_string=True) # Add value to the keyword instance without language
             else:
                 pxpyfactory.helpers.print_filter(f"WARNING: Keyword '{keyword}' from spesific metadata not found in metadata base. This keyword will be ignored.", 1)
+
+        if subject_values:
+            for language in [None, *self.main_app.language_preference_order, *subject_values]:
+                if language in subject_values:
+                    self.subject = subject_values[language]
+                    break
 
         return keywords
 
@@ -532,11 +572,18 @@ class PXDataProduct:
 
         table_meta = table_meta[(table_meta['TYPE'] != '') & (table_meta['KEYWORD'] != '')]
 
+        build_values = table_meta.loc[
+            (table_meta['TYPE'] == 'CONTROL') & (table_meta['KEYWORD'] == 'BUILD'), 'VALUE'
+        ].str.upper()
+        if not build_values.empty and (len(build_values) != 1 or not build_values.isin(['YES', 'NO']).all()):
+            raise ValueError(f"Invalid CONTROL BUILD for table '{self.tableid}': expected one row with YES or NO.")
+        build_enabled = build_values.empty or build_values.iloc[0] == 'YES'
+
         table_meta_cs      = table_meta[table_meta['TYPE'] == 'CS'][['KEYWORD', 'VALUE']]      # create df with only cs parameters
         table_meta_px      = table_meta[table_meta['TYPE'] == 'PX'][['KEYWORD', 'LANGUAGE', 'VALUE']]      # create df with only px parameters
         table_meta_cr      = table_meta[table_meta['TYPE'] == 'CR'][['KEYWORD', 'LANGUAGE', 'VALUE']]      # create df with only cr parameters
         table_meta_sq      = table_meta[table_meta['TYPE'] == 'SQ'][['KEYWORD', 'VALUE']]      # create df with only sq parameters
-        return table_meta_cs, table_meta_px, table_meta_cr, table_meta_sq
+        return table_meta_cs, table_meta_px, table_meta_cr, table_meta_sq, build_enabled
         
 
 

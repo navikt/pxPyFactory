@@ -77,8 +77,9 @@ class PXMain:
             self.deployment_needed = True
     
         self.production_log = pxpyfactory.log.PXLog(self, self.production_log_filepath)
+        common_meta_changed = self.production_log.common_meta_change()
         # Check if there has been any changes to input files since last production
-        if not self.production_log.input_change() and pxpyfactory.helpers.get_input_args('build') is None:
+        if not self.production_log.input_change() and not common_meta_changed and pxpyfactory.helpers.get_input_args('build') is None:
             pxpyfactory.helpers.print_filter(f"--- Content in input folder has not changed since last run (exit)---", 0)
             return
 
@@ -96,6 +97,9 @@ class PXMain:
         keyword_language = self.keywords_base['LANGUAGE'].get_value() if self.keywords_base['LANGUAGE'] is not None else 'no' # Norwegian is set as default language
         keyword_languages = self.keywords_base['LANGUAGES'].get_value() if self.keywords_base['LANGUAGES'] is not None else []
         self.language_preference_order = [keyword_language] + [language for language in (keyword_languages or []) if language != keyword_language]
+        self.alias_df = pxpyfactory.main_praparation.prepare_alias(self.common_meta_filepath, self.language_preference_order)
+        if common_meta_changed:
+            self.data_products_df['FORCE_BUILD'] = True
 
         self.mainprep_ok = True
 
@@ -143,11 +147,9 @@ class PXMain:
         pxpyfactory.helpers.print_filter(f"TIMING: {px_data_product.tableid} total processing took {time.perf_counter() - table_start:.1f}s", 3)
 
     def create_folder_structure(self):
-        # Check if there has been any changes to common meta since last production
-        if self.production_log.common_meta_change() or pxpyfactory.helpers.get_input_args('clean'):
-            pxpyfactory.helpers.print_filter(f"--- Content in common meta has changed since last run (rebuild aliases and folders) ---", 1)
+        if self.px_files_written or self.production_log.common_meta_change() or pxpyfactory.helpers.get_input_args('clean'):
+            pxpyfactory.helpers.print_filter("--- Output or common metadata changed. Updating folder aliases. ---", 1)
             #### USE CSV FILES FROM DVH-P TABLES INSTEAD OF EXCEL - SUBJECT_L1 = "subject_area.csv", SUBJECT_L2 = "subject_alias.csv"
-            self.alias_df = pxpyfactory.main_praparation.prepare_alias(self.common_meta_filepath, self.language_preference_order) # Fetch alias table from Excel-sheet
             pxpyfactory.main_praparation.update_folder_structure(self.data_products_df, self.alias_df, self.output_path, self.language_preference_order) # Create folder structure from data_products dataframe
             self.production_log.alias_built = True
             self.deployment_needed = True

@@ -43,6 +43,9 @@ class Keyword:
         self.multiline                                                = self._interpret_boolean(multiline, input_true_values={'yes'})
         self.language_dependent                                       = self._interpret_boolean(language_dependent)
         self.value_type, self.valid_values, self.max_length           = self._derive_value_constraints(value_type, length)
+        self.boolean_or_text = self.value_type is str and {
+            str(value).lower() for value in (self.valid_values or ())
+        } == {'yes', 'no', 'text'}
         self.strictly_enforce_language                                = self._interpret_boolean(strictly_enforce_language)
         self.strictly_enforce_scope                                   = self._interpret_boolean(strictly_enforce_scope)
         self.scope_can_not_be_both_none_and_specific                  = self._interpret_boolean(scope_can_not_be_both_none_and_specific)
@@ -235,6 +238,11 @@ class Keyword:
             if value_type is bool:
                 return self._interpret_boolean(input_value)
             if value_type is str:
+                if self.boolean_or_text and (
+                    isinstance(input_value, bool)
+                    or isinstance(input_value, str) and input_value.strip().upper() in ('YES', 'NO')
+                ):
+                    return self._interpret_boolean(input_value)
                 return str(input_value).strip()
             return value_type(input_value)
         except Exception as error:
@@ -383,6 +391,8 @@ class Keyword:
     def _quote_px(self, value, value_type=None):
         if value_type is None:
             value_type = self.value_type
+            if self.boolean_or_text and isinstance(value, bool):
+                value_type = bool
         if value_type is int:
             if value is None:
                 return ""

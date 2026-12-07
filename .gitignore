@@ -13,7 +13,7 @@ input_bucket/*
 output_bucket/*
 !output_bucket/.gitkeep
 
-tests/*
+# tests/*
 
 pxpyfactory/__pycache__/
 

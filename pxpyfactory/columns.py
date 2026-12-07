@@ -1,3 +1,6 @@
+import csv
+import re
+
 import pandas as pd
 
 import pxpyfactory.helpers
@@ -5,6 +8,10 @@ import pxpyfactory.validation
 
 
 def prepare_columns(table_data, table_meta_cs):
+    if isinstance(table_meta_cs, pd.DataFrame) and 'KEYWORD' in table_meta_cs.columns:
+        table_meta_cs = table_meta_cs[
+            ~table_meta_cs['KEYWORD'].str.match(r'(?i)^\s*SORT', na=False)
+        ]
     remaining_columns = table_data.columns.tolist().copy()
     has_cs_metadata = isinstance(table_meta_cs, pd.DataFrame) and not table_meta_cs.empty
     pxpyfactory.helpers.print_filter(f"  All columns in table: {remaining_columns}", 2)
@@ -124,6 +131,91 @@ def prepare_columns(table_data, table_meta_cs):
             timeval_list.remove(timeval_col)
 
     return stub_list, heading_list, data_list, data_precision_list, data_units_list, timeval_list, hierarchy_list
+
+
+def sort_dimension_values(values_dict, language_values_dict, table_meta_cs, hierarchy_list, tableid):
+    applied_columns = set()
+
+    def norwegian_sort_key(value):
+        return tuple(
+            (1, 'æøå'.index(character)) if character in 'æøå' else (0, character)
+            for character in value.casefold()
+        )
+
+    for _, row in table_meta_cs.iterrows():
+        keyword = row['KEYWORD'].strip()
+        if not keyword.upper().startswith('SORT'):
+            continue
+        value = row['VALUE']
+        try:
+            match = re.fullmatch(r'SORT\s*\(\s*([^()]+?)\s*\)', keyword, re.IGNORECASE)
+            if match is None:
+                raise ValueError("expected SORT(column)")
+            column = match.group(1).strip().upper()
+            if column not in values_dict:
+                raise ValueError(f"unknown dimension '{column}'")
+            if column in hierarchy_list:
+                raise ValueError(f"sorting hierarchy dimension '{column}' is not supported")
+            if column in applied_columns:
+                raise ValueError(f"SORT is already set for '{column}'")
+            if not isinstance(value, str):
+                raise ValueError("expected a value containing ASC or DESC")
+            parts = [part.strip() for part in next(csv.reader([value], skipinitialspace=True, strict=True), [])]
+            direction_indices = [
+                index for index, part in enumerate(parts) if part.upper() in ('ASC', 'DESC')
+            ]
+            if len(direction_indices) != 1:
+                raise ValueError("expected exactly one ASC or DESC")
+            direction_index = direction_indices[0]
+
+            translations = language_values_dict.get(column, {})
+            labels = [
+                str(label).strip()
+                for label in translations.get(None, values_dict[column])
+            ]
+            if len(labels) != len(values_dict[column]) or any(
+                len(translation) != len(labels) for translation in translations.values()
+            ):
+                raise ValueError(f"translations do not match the values for '{column}'")
+
+            pinned_indices = []
+            for index, pinned_value in enumerate(parts):
+                if index == direction_index:
+                    continue
+                if not pinned_value:
+                    raise ValueError("empty value before or after ASC or DESC")
+                matches = [
+                    index for index, label in enumerate(labels)
+                    if label.casefold() == pinned_value.casefold()
+                ]
+                if len(matches) != 1:
+                    raise ValueError(f"unknown or ambiguous value '{pinned_value}' for '{column}'")
+                if matches[0] in pinned_indices:
+                    raise ValueError(f"duplicate value '{pinned_value}'")
+                pinned_indices.append(matches[0])
+
+            remaining_indices = [
+                index for index in range(len(labels)) if index not in pinned_indices
+            ]
+            ordered_indices = pinned_indices[:direction_index] + sorted(
+                remaining_indices,
+                key=lambda index: norwegian_sort_key(labels[index]),
+                reverse=parts[direction_index].upper() == 'DESC',
+            ) + pinned_indices[direction_index:]
+        except (ValueError, csv.Error) as error:
+            pxpyfactory.helpers.print_filter(
+                f"WARNING: Invalid SORT metadata for table '{tableid}' "
+                f"(KEYWORD='{keyword}', VALUE='{value}'): {error}. Ignoring row.", 0
+            )
+            continue
+
+        values_dict[column] = [values_dict[column][index] for index in ordered_indices]
+        if column in language_values_dict:
+            language_values_dict[column] = {
+                language: [translation[index] for index in ordered_indices]
+                for language, translation in translations.items()
+            }
+        applied_columns.add(column)
 
 
 def ensure_correct_formatting(table_data, data_list):

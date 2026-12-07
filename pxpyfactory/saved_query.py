@@ -66,10 +66,10 @@ class SavedQueryGenerator:
                 value_constraint = value_count
             
             # If number of cells exceeds maximum viewable cells in pxWeb2, reduce with hard limit
-            if total_cells * value_constraint > pxpyfactory.config.defaults.MAX_SQ_CELLS or value_constraint == 0:
+            if total_cells * value_constraint > pxpyfactory.config.defaults.MAX_SQ_CELLS:
                 value_constraint = 1
             else:
-                total_cells *= value_constraint
+                total_cells *= max(value_constraint, 1)
             
             pxpyfactory.helpers.print_filter(
                 f"sq: column {var} has {value_count} values, and it set to show "
@@ -90,7 +90,9 @@ class SavedQueryGenerator:
                 "ValueCodes": value_codes
             })
         
-        # Translate column names () to correct language
+        selected_variables = {
+            item["VariableCode"] for item in selection if item["ValueCodes"]
+        }
         
         # Build the complete structure
         sqa_structure = {
@@ -98,8 +100,8 @@ class SavedQueryGenerator:
             "Selection": {
                 "Selection": selection,
                 "Placement": {
-                    "Heading": heading_translated,
-                    "Stub": stub_translated
+                    "Heading": [var for var in heading_translated if var in selected_variables],
+                    "Stub": [var for var in stub_translated if var in selected_variables]
                 }
             },
             "Language": language,
