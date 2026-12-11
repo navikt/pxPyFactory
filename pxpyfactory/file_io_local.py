@@ -28,7 +28,7 @@ def get_file_info(file_path):
         raw_time = datetime.fromtimestamp(os.path.getmtime(local_path), tz=timezone.utc)
         return file_size, raw_time
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error reading file info {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not read file info for {file_path}: {e}", 0)
         return None, None
 
 # _____________________________________________________________________________
@@ -69,14 +69,14 @@ def _read_file(file_path, download_as_bytes=False):
     try:
         local_path = _get_local_path(file_path)
         if not os.path.exists(local_path):
-            pxpyfactory.helpers.print_filter(f"File not found: {file_path}", 1)
+            pxpyfactory.helpers.print_filter(f"WARNING: File not found: {file_path}", 0)
             return None
         mode = 'rb' if download_as_bytes else 'r'
         encoding = None if download_as_bytes else 'utf-8'
         with open(local_path, mode, encoding=encoding) as f:
             return f.read()
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error reading file {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not read file {file_path}: {e}", 0)
         return None
 
 # _____________________________________________________________________________
@@ -88,7 +88,7 @@ def _write_file(file_path, content):
             f.write(str(content))
         return True
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error writing file {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not write file {file_path}: {e}", 0)
         return False
 
 # _____________________________________________________________________________
@@ -105,4 +105,4 @@ def delete_content_in_path(folder_path):
                 shutil.rmtree(entry_path)
             pxpyfactory.helpers.print_filter(f"Deleted: {entry_path}", 1)
         except Exception as e:
-            pxpyfactory.helpers.print_filter(f"Error deleting {entry_path}: {e}", 1)
+            pxpyfactory.helpers.print_filter(f"ERROR: Could not delete {entry_path}: {e}", 0)

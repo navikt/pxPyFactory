@@ -127,7 +127,7 @@ def prepare_columns(table_data, table_meta_cs):
     timeval_must_be_in_headings_or_stubs = stub_list + heading_list
     for timeval_col in timeval_list.copy():
         if timeval_col not in timeval_must_be_in_headings_or_stubs:
-            pxpyfactory.helpers.print_filter(f"WARNING: TIMEVAL column '{timeval_col}' is not a STUB or HEADING. This column will not be treated as a time variable.", 1)
+            pxpyfactory.helpers.print_filter(f"WARNING: TIMEVAL column '{timeval_col}' is not a STUB or HEADING. This column will not be treated as a time variable.", 0)
             timeval_list.remove(timeval_col)
 
     return stub_list, heading_list, data_list, data_precision_list, data_units_list, timeval_list, hierarchy_list

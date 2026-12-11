@@ -43,7 +43,7 @@ def print_filter(output, priority_level=0):
     except (ValueError, TypeError):
         print_level = 0
     if priority_level <= print_level:
-        print(output)
+        print(output, flush=True)
 
 
 # Shorten table reference to max 20 chars (excluding separators) by truncating each part.

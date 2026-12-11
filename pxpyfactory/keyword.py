@@ -139,7 +139,7 @@ class Keyword:
     def _split_if_str_with_char(self, input_value, char):
         if isinstance(input_value, str) and char in input_value:
             if self.name == 'LANGUAGES':
-                print(f"Splitting LANGUAGES value: {input_value} by char: {char} -> {input_value.split(char)} -> {self._coerce_value(input_value.split(char))}")
+                pxpyfactory.helpers.print_filter(f"Splitting LANGUAGES value: {input_value} by char: {char} -> {input_value.split(char)} -> {self._coerce_value(input_value.split(char))}", 3)
             return self._coerce_value(input_value.split(char))
         return self._coerce_value(input_value)
     
@@ -343,9 +343,9 @@ class Keyword:
                     lines.append(self._to_px_line(language=language, main_language=main_language, scope_name=None, value=self.default_value))
                     if warn_on_missing_mandatory and self.default_value is None:
                         if language is None:
-                            pxpyfactory.helpers.print_filter(f"WARNING: Mandatory keyword '{self.name}' is missing a value. Writing empty value in px file.", 1)
+                            pxpyfactory.helpers.print_filter(f"WARNING: Mandatory keyword '{self.name}' is missing a value. Writing empty value in px file.", 0)
                         else:
-                            pxpyfactory.helpers.print_filter(f"WARNING: Mandatory keyword '{self.name}' is missing a value for language '{language}'. Writing empty value in px file.", 1)
+                            pxpyfactory.helpers.print_filter(f"WARNING: Mandatory keyword '{self.name}' is missing a value for language '{language}'. Writing empty value in px file.", 0)
             # If the keyword is not mandatory, we will return an empty list, which will result in the keyword not being included in the output px file.
         return lines
 

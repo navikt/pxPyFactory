@@ -23,12 +23,11 @@ def prepare_data_products(common_meta_filepath, input_path):
             data_products = pd.DataFrame()
         # Remove duplicated data products in Excel sheet
         duplicates_mask = data_products.duplicated(subset=['TABLEID'], keep='first')
-        print(" Duplicates mask:")
-        print(duplicates_mask)
+        pxpyfactory.helpers.print_filter(f"Duplicates mask:\n{duplicates_mask}", 2)
         duplicates_df = data_products[duplicates_mask].copy()
         if not duplicates_df.empty:
             data_products = data_products[~duplicates_mask].copy()
-            pxpyfactory.helpers.print_filter('--- Duplicated table numbers (will be skipped):', 0)
+            pxpyfactory.helpers.print_filter('WARNING: Duplicated table numbers (will be skipped):', 0)
             pxpyfactory.helpers.print_filter(duplicates_df, 0)
     else:
         data_products = pd.DataFrame()
@@ -90,8 +89,12 @@ def prepare_data_products(common_meta_filepath, input_path):
     # Remove data products where FORCE_BUILD is not True or None
     data_products = data_products[data_products['FORCE_BUILD'] != False]
 
-    pxpyfactory.helpers.print_filter('Data products / tables to create px-files from:', 0)
-    pxpyfactory.helpers.print_filter(data_products[['SUBJECT-CODE', 'SUBJECT-AREA', 'SUBJECT', 'TABLEID', 'TITLE']], 0)
+    pxpyfactory.helpers.print_filter(f"Tables selected for build: {len(data_products)}", 0)
+    if data_products.empty:
+        pxpyfactory.helpers.print_filter("WARNING: No tables selected. Check source, input path and build filter.", 0)
+    else:
+        pxpyfactory.helpers.print_filter(data_products[['TABLEID_RAW', 'TABLEID']].to_string(index=False), 0)
+    pxpyfactory.helpers.print_filter(data_products[['SUBJECT-CODE', 'SUBJECT-AREA', 'SUBJECT', 'TABLEID', 'TITLE']], 2)
 
     return data_products
 
@@ -108,7 +111,7 @@ def prepare_alias(common_meta_filepath, language_preference_order):
     pxpyfactory.helpers.print_filter(alias, 4)
 
     if not {'CODE'}.issubset(alias.columns):
-        pxpyfactory.helpers.print_filter("Missing or unvalid file for spesific metadata.", 4)
+        pxpyfactory.helpers.print_filter("WARNING: Missing or invalid folder-alias metadata (expected CODE). Using folder names without aliases.", 0)
         return pd.DataFrame()
     valid_columns = ['CODE']
     for column in alias.columns:
@@ -220,7 +223,7 @@ def prepare_keywords_base(common_meta_filepath):
         multiline = row['MULTILINE']
 
         if keyword in keywords_base:
-            pxpyfactory.helpers.print_filter(f"WARNING: Duplicate keyword in metadata-default: {keyword}. Keeping first occurrence.", 1)
+            pxpyfactory.helpers.print_filter(f"WARNING: Duplicate keyword in metadata-default: {keyword}. Keeping first occurrence.", 0)
             continue
 
         keyword_class = pxpyfactory.keyword.Keyword

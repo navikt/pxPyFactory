@@ -12,6 +12,7 @@ class MetadataControlTests(unittest.TestCase):
     def setUp(self):
         self.product = PXDataProduct.__new__(PXDataProduct)
         self.product.tableid = "test_table"
+        self.product.table_filename = "test_table"
         self.product.table_name = "Test table"
         self.product.table_path = "stats/test_table.csv"
         self.product.table_meta_path = "stats/test_table_meta.csv"

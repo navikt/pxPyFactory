@@ -53,6 +53,10 @@ class SavedQueryGenerator:
             if sq_meta_value.empty:
                 sq_meta_value = None
             else:
+                if len(sq_meta_value) > 1:
+                    pxpyfactory.helpers.print_filter(
+                        f"WARNING: Table '{self.table_id}': multiple SQ rows for '{var}'. Using the first row.", 0
+                    )
                 sq_meta_value = str(sq_meta_value.iloc[0]).strip() # only use first value found in table_meta_sq
 
             constraint_from_top = True
@@ -64,9 +68,19 @@ class SavedQueryGenerator:
                 value_constraint = min(value_constraint, value_count)
             except (IndexError, TypeError, ValueError):
                 value_constraint = value_count
+                if sq_meta_value is not None:
+                    pxpyfactory.helpers.print_filter(
+                        f"WARNING: Table '{self.table_id}': invalid SQ value '{sq_meta_value}' for '{var}'. "
+                        f"Selecting all {value_count} values.", 0
+                    )
             
             # If number of cells exceeds maximum viewable cells in pxWeb2, reduce with hard limit
             if total_cells * value_constraint > pxpyfactory.config.defaults.MAX_SQ_CELLS:
+                pxpyfactory.helpers.print_filter(
+                    f"WARNING: Table '{self.table_id}': SQ selection for '{var}' reduced from "
+                    f"{value_constraint} values to 1 to stay within the "
+                    f"{pxpyfactory.config.defaults.MAX_SQ_CELLS:,}-cell Saved Query limit.", 0
+                )
                 value_constraint = 1
             else:
                 total_cells *= max(value_constraint, 1)

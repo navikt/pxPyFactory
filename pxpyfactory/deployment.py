@@ -46,7 +46,7 @@ def trigger_github_deployment(environment, branch):
         }
     }
     
-    pxpyfactory.helpers.print_filter(f"Triggering deployment to '{environment}' from branch '{branch}'...", 1)
+    pxpyfactory.helpers.print_filter(f"Triggering deployment to '{environment}' from branch '{branch}'...", 0)
     pxpyfactory.helpers.print_filter(f"GitHub endpoint: {url}", 1)
     
     max_attempts = 8
@@ -60,8 +60,8 @@ def trigger_github_deployment(environment, branch):
             if response.status_code == pxpyfactory.config.github.SUCCESS_STATUS_CODE:
                 return True
             else:
-                pxpyfactory.helpers.print_filter(f"GitHub API returned status code: {response.status_code}", 0)
-                pxpyfactory.helpers.print_filter(f"Response: {response.text[:1000]}", 1)
+                pxpyfactory.helpers.print_filter(f"ERROR: GitHub API returned status code: {response.status_code}", 0)
+                pxpyfactory.helpers.print_filter(f"ERROR: GitHub deployment response: {response.text[:1000]}", 0)
                 return False
         except Exception as e:
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

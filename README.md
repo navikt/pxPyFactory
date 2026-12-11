@@ -243,6 +243,9 @@ Fallback-regler:
 - Når ingen CS-rader finnes, beholdes automatisk valg: datakolonne velges etter navnehint eller antall unike verdier, første øvrige kolonne blir `STUB`, og resten blir `HEADING`.
 - Hvis antall precision/enheter ikke matcher antall data-kolonner, fylles resterende med `None`.
 
+`STAT_VAR` opprettes automatisk fra `DATA`. Ikke ta den med i `CS;STUB` eller
+`CS;HEADING`: disse listene skal bare vise til kolonner i inputfilen.
+
 ## Kjøring fra terminal
 
 `LAST-UPDATED` i PX-metadata godtar `YYYY-MM-DD hh:mm:ss` og `YYYYMMDD hh:mm`.
@@ -309,6 +312,43 @@ python run.py deploy environment=dev branch=main
 - `deploy`: tving deploy
 - `environment=<navn>`: deploy-miljø
 - `branch=<navn>`: branch for deploy
+
+## Logger i terminal og Union
+
+Uten `print`-argument vises:
+
+- Antall valgte tabeller, opprinnelige filnavn og interne tabell-ID-er.
+- Start, inputfilens radantall, valgte kolonner og beregnet celleantall per tabell.
+- Filstier til skrevne PX- og Saved Query-filer, og tabeller som hoppes over.
+- Feil og advarsler fra metadata, filbehandling og deploy, inkludert nye forsøk.
+- Ugyldige SQ-verdier og utvalg som reduseres på grunn av cellegrensen.
+- Sluttsammendrag og om deploy utløses eller hoppes over.
+
+`print_filter` flusher hver utskrift, slik at meldinger ikke blir liggende i
+buffer til prosessen avsluttes. `print=1` til `print=4` legger til detaljer,
+blant annet kolonnebehandling, tidsmålinger og interne metadata.
+
+Feil ved bygging av én tabell stopper ikke de andre tabellene. Dette gjelder
+validering, cellegrensen `MAX_DATA_CELLS`, skriving av PX/Saved Query og andre
+unntak under tabellbyggingen. Feilen logges med opprinnelig tabellnavn;
+valideringsfeil får også metadatafil i meldingen. `print=1` viser hele tracebacken.
+Sluttsammendraget teller bygde, utelatte og feilede tabeller og lister de som feilet.
+`CONTROL;BUILD;NO` og uendrede tabeller telles som utelatt, ikke som byggefeil.
+Tabellen logges som ferdig produsert først når både PX- og Saved Query-filene
+er skrevet.
+
+Tilgjengelig output deployes fortsatt etter et delvis vellykket bygg, med en
+advarsel om feilede tabeller. `no_deploy` kan fortsatt brukes for å hoppe over
+automatisk deploy. Feil i felles oppsett, fellesmetadata eller deploy kan fortsatt
+stoppe kjøringen, det samme kan avbrudd og feil som tar ned hele prosessen.
+
+Union-oppsettet i `statistikkbank/union/tasks/statistikkbank.py` setter
+`PYTHONUNBUFFERED=1`, også for vanlige `print`-kall i de øvrige oppgavene.
+Oppdatert oppgavekode og pxpyfactory-kilde må registreres på nytt i Union før
+endringene gjelder der. Lokale metadatarettelser oppdaterer ikke input i GCS.
+Union bruker `clean=False`, så eksisterende output ikke tømmes før bygging.
+En tidligere PX-fil beholdes hvis tabellen feiler før ny fil skrives.
+Tabeller som tas ut av input, fjernes derfor heller ikke automatisk fra output.
 
 ## Deploy-forutsetning
 

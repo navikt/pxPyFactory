@@ -35,7 +35,7 @@ def file_exists(file_path):
         file_blob = _get_file_blob(file_path, with_metadata=True)
         return file_blob is not None
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error checking file existence {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not check file existence for {file_path}: {e}", 0)
         return False
 
 # _____________________________________________________________________________
@@ -48,7 +48,7 @@ def get_file_info(file_path):
         raw_time = file_blob.updated
         return file_size, raw_time
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error reading file info {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not read file info for {file_path}: {e}", 0)
         return None, None
 
 # _____________________________________________________________________________
@@ -90,7 +90,7 @@ def _read_file(file_path, download_as_bytes=False):
     try:
         file_blob = _get_file_blob(file_path, with_metadata=True)
         if file_blob is None:
-            pxpyfactory.helpers.print_filter(f"File not found: {file_path}", 1)
+            pxpyfactory.helpers.print_filter(f"WARNING: File not found: {file_path}", 0)
             return None
     #     if download_as_bytes:
     #         content = file_blob.download_as_bytes()
@@ -109,12 +109,12 @@ def _read_file(file_path, download_as_bytes=False):
             try:
                 return content_bytes.decode(encoding)
             except UnicodeDecodeError:
-                pxpyfactory.helpers.print_filter(f"Failed decoding {file_path} with {encoding}", 2)
+                pxpyfactory.helpers.print_filter(f"WARNING: Could not decode {file_path} with {encoding}; trying the next encoding.", 0)
 
         raise UnicodeDecodeError("unknown", b"", 0, 0, "Unable to decode file with supported encodings")
 
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error reading file {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not read file {file_path}: {e}", 0)
         return None
 # _____________________________________________________________________________
 def _write_file(file_path, content, max_retries=3, timeout=600):
@@ -125,10 +125,10 @@ def _write_file(file_path, content, max_retries=3, timeout=600):
             return True
         except Exception as e:
             if attempt < max_retries:
-                pxpyfactory.helpers.print_filter(f"Retrying write of file {file_path} after error (attempt {attempt}/{max_retries}): {e}", 2)
+                pxpyfactory.helpers.print_filter(f"WARNING: Retrying write of file {file_path} after error (attempt {attempt}/{max_retries}): {e}", 0)
                 time.sleep(2 ** attempt)
             else:
-                pxpyfactory.helpers.print_filter(f"Error writing file {file_path}: {e}", 1)
+                pxpyfactory.helpers.print_filter(f"ERROR: Could not write file {file_path}: {e}", 0)
                 return False
 
 # _____________________________________________________________________________
@@ -142,4 +142,4 @@ def delete_content_in_path(folder_path):
             blob.delete()
             pxpyfactory.helpers.print_filter(f"Deleted: {blob.name}", 1)
         except Exception as e:
-            pxpyfactory.helpers.print_filter(f"Error deleting file {blob.name}: {e}", 1)
+            pxpyfactory.helpers.print_filter(f"ERROR: Could not delete file {blob.name}: {e}", 0)

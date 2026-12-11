@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import json
 from types import SimpleNamespace
 import unittest
@@ -80,3 +82,14 @@ class SavedQueryTests(unittest.TestCase):
                     "Heading": ["statistikkvariabel", "periode"],
                     "Stub": ["fylke", "status"],
                 })
+
+    def test_invalid_constraint_and_cell_limit_warn_without_print_argument(self):
+        output = io.StringIO()
+        with (
+            patch("pxpyfactory.helpers.input_args", {}),
+            patch("pxpyfactory.config.defaults.MAX_SQ_CELLS", 8),
+            redirect_stdout(output),
+        ):
+            self.generate({"FYLKE": "invalid"})
+        self.assertIn("WARNING: Table 'TEST': invalid SQ value 'invalid' for 'FYLKE'", output.getvalue())
+        self.assertIn("8-cell Saved Query limit", output.getvalue())

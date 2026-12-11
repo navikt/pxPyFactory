@@ -76,7 +76,7 @@ class PXDataProduct:
             return None
 
         if not pxpyfactory.file_io.file_exists(self.table_path):
-            pxpyfactory.helpers.print_filter(f"WARNING: No data found. Skipping this data product / table.", 1)
+            pxpyfactory.helpers.print_filter(f"ERROR: Table '{self.table_filename}': data file not found: {self.table_path}. Skipping this table.", 0)
             return False
         
         table_data = pxpyfactory.file_io.file_read(self.table_path) # Fetch data table from .parquet or .csv file
@@ -86,6 +86,10 @@ class PXDataProduct:
             self.main_app.language_preference_order
         )
         self.stub_list, self.heading_list, self.data_list, self.data_precision_list, self.data_units_list, self.timeval_list, hierarchy_list = pxpyfactory.columns.prepare_columns(table_data, table_meta_cs) 
+        pxpyfactory.helpers.print_filter(
+            f"INFO: Table '{self.table_filename}': {len(table_data):,} input rows; "
+            f"STUB={self.stub_list}, HEADING={self.heading_list}, DATA={self.data_list}.", 0
+        )
         selected_columns = dict.fromkeys(self.stub_list + self.heading_list + self.data_list + hierarchy_list)
         table_data = table_data[list(selected_columns)].copy()
 
@@ -292,7 +296,7 @@ class PXDataProduct:
     
         if hierarchy_list:
             hierarchy_column = hierarchy_list[-1]
-            print(f'--- Unique values for hierarchy column {hierarchy_column} stored in values_dict (first 15): {values_dict[hierarchy_column][:15]}')
+            pxpyfactory.helpers.print_filter(f'--- Unique values for hierarchy column {hierarchy_column} stored in values_dict (first 15): {values_dict[hierarchy_column][:15]}', 2)
         return values_dict, table_meta_px
     # _____________________________________________________________________________
     def _create_norwegian(self, keywords):
@@ -385,7 +389,7 @@ class PXDataProduct:
                 else:
                     keywords[keyword].set_value(value, scope_name=scope_name, value_none_to_empty_string=True) # Add value to the keyword instance without language
             else:
-                pxpyfactory.helpers.print_filter(f"WARNING: Keyword '{keyword}' from spesific metadata not found in metadata base. This keyword will be ignored.", 1)
+                pxpyfactory.helpers.print_filter(f"WARNING: Keyword '{keyword}' from specific metadata not found in metadata base. This keyword will be ignored.", 0)
 
         if subject_values:
             for language in [None, *self.main_app.language_preference_order, *subject_values]:
@@ -531,7 +535,7 @@ class PXDataProduct:
             keywords_value_update = ['STUB', 'HEADING', 'CONTVARIABLE', 'VALUES', 'UNITS'] # , 'TIMEVAL', 'PRECISION', 'LAST-UPDATED', 'CONTACT'
             for keyword in keywords_value_update:
                 if keywords[keyword] is None:
-                    pxpyfactory.helpers.print_filter(f"WARNING: Keyword '{keyword}' is missing.", 1)  
+                    pxpyfactory.helpers.print_filter(f"WARNING: Keyword '{keyword}' is missing.", 0)
                     continue
                 keywords[keyword].update_columns(column=column, value=value, language=language, target="value")
 
@@ -544,7 +548,7 @@ class PXDataProduct:
         if {'TYPE', 'KEYWORD', 'VALUE'}.issubset(table_meta.columns):
             pxpyfactory.helpers.print_filter("Valid file for spesific metadata.", 2)
         else:
-            pxpyfactory.helpers.print_filter("Missing or unvalid file for spesific metadata.", 2)
+            pxpyfactory.helpers.print_filter("WARNING: Missing or invalid table metadata (expected TYPE, KEYWORD and VALUE). Using defaults.", 0)
             table_meta = table_meta.reindex(columns=table_meta.columns.tolist() + ['TYPE', 'KEYWORD', 'VALUE'], fill_value=None) # add missing columns to avoid faults
 
         if 'LANGUAGE' not in table_meta.columns:
@@ -721,9 +725,11 @@ class PXDataProduct:
         heading_size = 1
         for axis_values in heading_axis_values:
             heading_size *= len(axis_values)
-        pxpyfactory.helpers.print_filter(f"{self.tableid}: stub combinations = {stub_size:,}, heading combinations = {heading_size:,}", 2)
-
         total_cells = stub_size * heading_size * max(len(data_list), 1)
+        pxpyfactory.helpers.print_filter(
+            f"INFO: Table '{self.tableid}': {total_cells:,} data cells "
+            f"(stub={stub_size:,} x heading={heading_size:,} x data_cols={len(data_list)}).", 0
+        )
         if total_cells > pxpyfactory.config.defaults.MAX_DATA_CELLS:
             pxpyfactory.helpers.print_filter(
                 f"ERROR: Table '{self.tableid}' would produce {total_cells:,} data cells "

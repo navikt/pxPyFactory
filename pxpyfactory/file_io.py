@@ -111,7 +111,7 @@ def file_read(file_path, sheet_name='Ark1', sep=';', header=0, clean=True):
     df = pd.DataFrame()
     resolved_path = _resolve_file_path(file_path)
     if not _backend.file_exists(resolved_path):
-        pxpyfactory.helpers.print_filter(f"File not found: {file_path}", 1)
+        pxpyfactory.helpers.print_filter(f"WARNING: File not found: {file_path}", 0)
         return df
     try:
         file_ext = resolved_path.lower()
@@ -150,7 +150,7 @@ def file_read(file_path, sheet_name='Ark1', sep=';', header=0, clean=True):
             df.columns = [column.strip().upper().replace(" ", "_").replace("Æ", "AE").replace("Ø", "O").replace("Å", "AA") for column in df.columns]
         return df
     except Exception as e:
-        pxpyfactory.helpers.print_filter(f"Error reading file {file_path}: {e}", 1)
+        pxpyfactory.helpers.print_filter(f"ERROR: Could not read file {file_path}: {e}", 0)
         return df
 
 # _____________________________________________________________________________
