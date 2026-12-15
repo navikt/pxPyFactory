@@ -159,6 +159,42 @@ en eksisterende totalverdi, mens `ELIMINATION("fylke")=YES;` summerer verdiene.
 SQ-innstillingen oppretter ikke totalverdier og endrer ikke PX-dataene.
 Cellegrensen gjelder fortsatt for de øvrige dimensjonene.
 
+### Plassering når en utelatt dimensjon velges igjen
+
+Med `SQ=0` beholdes dimensjonen i Saved Query-utvalget med `"ValueCodes": []`,
+men fjernes fra både `Placement.Stub` og `Placement.Heading`. Plasseringen i
+selve PX-filen endres ikke.
+
+I PxWeb2 2.15.0 legges en dimensjon som velges inn igjen, sist i STUB i
+tabellvisningen på desktop. Frontenden behandler den som en ny dimensjon i
+visningen og gjenbruker ikke grunnplasseringen fra PX-filen. For eksempel:
+
+```text
+PX-fil:              STUB = tiltaksgruppenavn, fylke
+                     HEADING = statistikkvariabel, aldergruppe, kjønn, statistikkmåned
+Saved Query, SQ=0:   kjønn mangler fra Placement
+Kjønn velges igjen:  STUB = tiltaksgruppenavn, fylke, kjønn
+```
+
+Dette styres av [PxWeb-frontenden](https://github.com/PxTools/PxWeb2/blob/v2.15.0/packages/pxweb2/src/app/context/TableDataProviderUtils.ts#L396),
+ikke av PX-datarekkefølgen. En endring i `CS;HEADING` alene sikrer derfor ikke
+at dimensjonen havner i HEADING når den velges inn igjen etter `SQ=0`.
+Bruk «Rediger» i PxWeb for å endre visningsplasseringen.
+
+### Rekkefølge i filterpanelet
+
+Filterrekkefølgen er uavhengig av plasseringen i den viste tabellen.
+I PxWeb2 2.15.0 [sorterer frontenden metadataene etter variabeltype](https://github.com/PxTools/PxWeb2/blob/v2.15.0/packages/pxweb2/src/mappers/JsonStat2ResponseMapper.ts#L674):
+
+1. Statistikkvariabelen (`CONTVARIABLE`, opprettet fra `DATA`).
+2. Tidsvariabler (angitt med `TIMEVAL`).
+3. Øvrige variabler i den innbyrdes rekkefølgen fra API-metadataene.
+
+For tabell 20006 gir dette statistikkvariabel, statistikkmåned,
+tiltaksgruppenavn, fylke, aldergruppe og kjønn. Kjønn ligger ikke sist fordi
+den kan utelates: sorteringen skiller ikke mellom obligatoriske og valgfrie
+variabler. `CS;STUB` og `CS;HEADING` styrer derfor ikke filterrekkefølgen direkte.
+
 ## Kolonnevalg fra _meta (CS)
 
 Kolonnevalg, verdi-formatering og behandling av språkkolonner ligger i
@@ -243,8 +279,47 @@ Fallback-regler:
 - Når ingen CS-rader finnes, beholdes automatisk valg: datakolonne velges etter navnehint eller antall unike verdier, første øvrige kolonne blir `STUB`, og resten blir `HEADING`.
 - Hvis antall precision/enheter ikke matcher antall data-kolonner, fylles resterende med `None`.
 
-`STAT_VAR` opprettes automatisk fra `DATA`. Ikke ta den med i `CS;STUB` eller
-`CS;HEADING`: disse listene skal bare vise til kolonner i inputfilen.
+## Plassering av datakolonner i STUB og HEADING
+
+STUB er radaksen, og HEADING er kolonneaksen i tabellens grunnoppsett.
+`STAT_VAR` opprettes automatisk fra `DATA`. Alle datakolonnene er verdier i denne
+ene statistikkvariabelen og «henger sammen»: de flyttes samlet til samme akse
+og nivå. `ANTALL` kan for eksempel ikke plasseres i STUB og `PROSENT` i HEADING.
+Bruk `STAT_VAR`, ikke datakolonnenavnene, til å styre plasseringen.
+
+Med kolonnerekkefølgen `TYPE;KEYWORD;LANGUAGE;VALUE` plasserer dette både antall
+og prosent etter fylke i STUB:
+
+```csv
+TYPE;KEYWORD;LANGUAGE;VALUE
+CS;DATA;;ANTALL#0#personer,PROSENT#1#%
+CS;STUB;;FYLKE,STAT_VAR
+CS;HEADING;;TID
+```
+
+For å plassere dem under hver tidsverdi i HEADING, behold DATA-raden og bruk:
+
+```csv
+CS;STUB;;FYLKE
+CS;HEADING;;TID,STAT_VAR
+```
+
+Rekkefølgen i listene går fra ytterste til innerste nivå. `TID,STAT_VAR` gir
+tid med antall/prosent under hver tidsverdi. `STAT_VAR,TID` gir antall/prosent
+med tidsverdier under hvert mål.
+
+- Uten `STAT_VAR` i listene legges den først i HEADING, som tidligere.
+- `STAT_VAR` kan forekomme én gang, enten i STUB eller HEADING.
+- Store/små bokstaver og omkringliggende mellomrom ignoreres.
+- Gjentatt plassering av `STAT_VAR` gir feil.
+- Datakolonnenavn i STUB/HEADING ignoreres som tidligere, men gir nå en advarsel
+  om å bruke `STAT_VAR`. De fungerer ikke som plasseringsmarkører.
+- Rekkefølgen på datakolonnene styres av `CS;DATA`.
+- PX-data og Saved Query bruker samme plassering for dimensjoner med valgte
+  verdier. Ved `SQ=0` utelates dimensjonen fra Saved Query-plasseringen som
+  beskrevet over. Cellegrensen teller hver datakolonne én gang, uavhengig av aksen.
+
+`CR;STAT_VAR` styrer fortsatt navnet, og `SQ;STAT_VAR` styrer verdiutvalget.
 
 ## Kjøring fra terminal
 

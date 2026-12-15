@@ -66,3 +66,20 @@ class KeywordTests(unittest.TestCase):
             'ELIMINATION("FYLKE")="00 I alt";',
             'ELIMINATION("AAR")=NO;',
         ])
+
+    def test_data_note_cell_uses_the_actual_heading_order(self):
+        product = PXDataProduct.__new__(PXDataProduct)
+        product.heading_list = ["TID", "STAT_VAR"]
+        values = Keyword("VALUES", language_dependent=True)
+        values.set_value(["2025"], scope_name="TID")
+        values.set_value(["ANTALL", "PROSENT"], scope_name="STAT_VAR")
+        values.set_value(["Amount", "Percent"], scope_name="STAT_VAR", language="en")
+        note = Keyword("DATANOTECELL", language_dependent=True)
+        note.set_value("Note", scope_name=["Oslo", "2025", "ANTALL"])
+        product._update_data_note_cell_references(
+            {"VALUES": values, "DATANOTECELL": note}, ["no", "en"]
+        )
+        self.assertEqual(
+            note.scope_refs[0].get_name(language="en", strictly_enforce_language=True),
+            ["Oslo", "2025", "Amount"],
+        )

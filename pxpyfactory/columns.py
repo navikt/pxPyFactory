@@ -7,6 +7,17 @@ import pxpyfactory.helpers
 import pxpyfactory.validation
 
 
+def resolve_content_axes(
+    stub_list: list[str], heading_list: list[str], contvariable: str = "STAT_VAR"
+) -> tuple[list[str], list[str]]:
+    occurrences = (stub_list + heading_list).count(contvariable)
+    if occurrences > 1:
+        raise ValueError(f"{contvariable} may appear only once in CS STUB or HEADING.")
+    if occurrences == 0:
+        heading_list = [contvariable] + heading_list
+    return stub_list, heading_list
+
+
 def prepare_columns(table_data, table_meta_cs):
     if isinstance(table_meta_cs, pd.DataFrame) and 'KEYWORD' in table_meta_cs.columns:
         table_meta_cs = table_meta_cs[
@@ -34,6 +45,16 @@ def prepare_columns(table_data, table_meta_cs):
                     col = col.strip()
                     if not col:
                         continue
+                    if column_type in ('STUB', 'HEADING'):
+                        if col.upper() == 'STAT_VAR':
+                            columns.append('STAT_VAR')
+                            continue
+                        if col.upper() in data_list:
+                            pxpyfactory.helpers.print_filter(
+                                f"WARNING: Ignoring DATA column '{col}' in CS {column_type}. "
+                                "Use STAT_VAR to place all DATA columns together.", 0
+                            )
+                            continue
                     if split_part in [None, 0] and col.upper() not in table_data.columns:
                         raise ValueError(f"CS {column_type} refers to unknown column '{col}'.")
                     if col.upper() in remaining_columns or split_part not in [None, 0]:
@@ -130,6 +151,7 @@ def prepare_columns(table_data, table_meta_cs):
             pxpyfactory.helpers.print_filter(f"WARNING: TIMEVAL column '{timeval_col}' is not a STUB or HEADING. This column will not be treated as a time variable.", 0)
             timeval_list.remove(timeval_col)
 
+    stub_list, heading_list = resolve_content_axes(stub_list, heading_list)
     return stub_list, heading_list, data_list, data_precision_list, data_units_list, timeval_list, hierarchy_list
 
 

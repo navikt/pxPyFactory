@@ -13,11 +13,17 @@ from pxpyfactory.saved_query import SavedQueryGenerator
 
 
 class SavedQueryTests(unittest.TestCase):
-    def generate(self, metadata):
+    def generate(self, metadata, stub=None, heading=None):
+        stub = ["FYLKE", "STATUS"] if stub is None else stub
+        heading = ["STAT_VAR", "TID"] if heading is None else heading
+        translations = {
+            "STAT_VAR": "statistikkvariabel", "TID": "periode",
+            "FYLKE": "fylke", "STATUS": "status",
+        }
         product = SimpleNamespace(
             table_meta_sq=pd.DataFrame(metadata.items(), columns=["KEYWORD", "VALUE"]),
-            stub_list=["FYLKE", "STATUS"],
-            heading_list=["TID"],
+            stub_list=stub,
+            heading_list=heading,
             data_list=["ANTALL", "PROSENT"],
             values_dict={
                 "FYLKE": ["Total", "Oslo", "Rogaland"],
@@ -28,8 +34,8 @@ class SavedQueryTests(unittest.TestCase):
             keywords={
                 "MATRIX": Keyword("MATRIX", value="TEST"),
                 "LANGUAGE": Keyword("LANGUAGE", value="no"),
-                "HEADING": Keyword("HEADING", value=["statistikkvariabel", "periode"]),
-                "STUB": Keyword("STUB", value=["fylke", "status"]),
+                "HEADING": Keyword("HEADING", value=[translations[name] for name in heading]),
+                "STUB": Keyword("STUB", value=[translations[name] for name in stub]),
             },
         )
         return json.loads(SavedQueryGenerator(product).generate_sqa())["Selection"]
@@ -93,3 +99,34 @@ class SavedQueryTests(unittest.TestCase):
             self.generate({"FYLKE": "invalid"})
         self.assertIn("WARNING: Table 'TEST': invalid SQ value 'invalid' for 'FYLKE'", output.getvalue())
         self.assertIn("8-cell Saved Query limit", output.getvalue())
+
+    def test_stat_var_selection_follows_its_axis_and_level(self):
+        for stub, heading in (
+            (["FYLKE", "STAT_VAR", "STATUS"], ["TID"]),
+            (["FYLKE", "STATUS"], ["TID", "STAT_VAR"]),
+        ):
+            with self.subTest(stub=stub, heading=heading):
+                result = self.generate({"STAT_VAR": "-1", "TID": "2"}, stub, heading)
+                selections = result["Selection"]
+                by_name = {item["VariableCode"]: item["ValueCodes"] for item in selections}
+                self.assertEqual(by_name["statistikkvariabel"], ["1"])
+                self.assertEqual(by_name["periode"], ["0", "1"])
+                self.assertEqual(len(selections), 4)
+                self.assertEqual(result["Placement"]["Heading"],
+                                 ["periode"] if "STAT_VAR" in stub else ["periode", "statistikkvariabel"])
+                self.assertEqual(result["Placement"]["Stub"],
+                                 ["fylke", "statistikkvariabel", "status"] if "STAT_VAR" in stub else ["fylke", "status"])
+
+    def test_all_variables_can_be_in_stub_with_empty_heading(self):
+        result = self.generate(
+            {"STAT_VAR": "-1", "TID": "2"},
+            ["FYLKE", "STAT_VAR", "STATUS", "TID"], [],
+        )
+        selections = {
+            item["VariableCode"]: item["ValueCodes"] for item in result["Selection"]
+        }
+        self.assertEqual(selections["statistikkvariabel"], ["1"])
+        self.assertEqual(selections["periode"], ["0", "1"])
+        self.assertEqual(result["Placement"], {
+            "Heading": [], "Stub": ["fylke", "statistikkvariabel", "status", "periode"],
+        })

@@ -68,7 +68,7 @@ class LogTypes:
 @dataclass
 class Defaults:
     """Default values"""
-    MAX_SQ_CELLS = 150000  # Maximum cells viewable in pxWeb2 #in_use#
+    MAX_SQ_CELLS = 150_000  # Maximum cells viewable in pxWeb2 #in_use#
     MAX_DATA_CELLS = 5_000_000  # Safety limit for stub * heading * data_col combinations in a px table #in_use#
 
 # Cloud & External

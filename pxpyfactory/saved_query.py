@@ -28,11 +28,10 @@ class SavedQueryGenerator:
         
         # Build selection array with all variables
         selection = []
-        all_variables = [self.contvariable] + self.heading_list + self.stub_list
+        all_variables = self.heading_list + self.stub_list
 
         # Create translated twin
         language = self.keywords['LANGUAGE'].get_value()
-        # heading_translated inneholder også contvariable
         heading_translated = self.keywords['HEADING'].get_value(language=language)
         if not isinstance(heading_translated, (list, tuple)):
             heading_translated = [heading_translated]

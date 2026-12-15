@@ -90,7 +90,10 @@ class PXDataProduct:
             f"INFO: Table '{self.table_filename}': {len(table_data):,} input rows; "
             f"STUB={self.stub_list}, HEADING={self.heading_list}, DATA={self.data_list}.", 0
         )
-        selected_columns = dict.fromkeys(self.stub_list + self.heading_list + self.data_list + hierarchy_list)
+        selected_columns = dict.fromkeys(
+            column for column in self.stub_list + self.heading_list + self.data_list + hierarchy_list
+            if column != self.contvariable
+        )
         table_data = table_data[list(selected_columns)].copy()
 
         table_data = pxpyfactory.columns.ensure_correct_formatting(table_data, self.data_list)
@@ -459,7 +462,7 @@ class PXDataProduct:
             return
 
         reference_languages = ['raw', None] + list(languages)
-        heading_variables = [self.contvariable] + self.heading_list
+        heading_variables = self.heading_list
         values_keyword = keywords['VALUES']
 
         for scope_ref in keyword.scope_refs:
@@ -602,7 +605,7 @@ class PXDataProduct:
             'MATRIX':        self.tableid,
             'TITLE':         self.table_name,
             'STUB':          self.stub_list,
-            'HEADING':       [self.contvariable] + self.heading_list, # Add contvariable to the list of headings,
+            'HEADING':       self.heading_list,
             'CONTVARIABLE':  self.contvariable,
             'SUBJECT-CODE':  self.subject_code,
             'SUBJECT-AREA':  self.subject_area,
@@ -714,10 +717,19 @@ class PXDataProduct:
     # To get the correct format all possible combinations of stub and heading values must be created, and merged with the data table.
     # Missing values are filled with the provided fill_value.
     def _get_lines_of_data_from_table(self, table_data, values_dict, stub_list, heading_list, data_list, fill_value):
-        stub_and_headings = stub_list + heading_list
+        stub_list, heading_list = pxpyfactory.columns.resolve_content_axes(
+            stub_list, heading_list, self.contvariable
+        )
+        stub_and_headings = [
+            variable for variable in stub_list + heading_list if variable != self.contvariable
+        ]
 
-        stub_axis_values = [values_dict[axis] for axis in stub_list]
-        heading_axis_values = [values_dict[axis] for axis in heading_list]
+        stub_axis_values = [
+            data_list if axis == self.contvariable else values_dict[axis] for axis in stub_list
+        ]
+        heading_axis_values = [
+            data_list if axis == self.contvariable else values_dict[axis] for axis in heading_list
+        ]
 
         stub_size = 1
         for axis_values in stub_axis_values:
@@ -725,15 +737,15 @@ class PXDataProduct:
         heading_size = 1
         for axis_values in heading_axis_values:
             heading_size *= len(axis_values)
-        total_cells = stub_size * heading_size * max(len(data_list), 1)
+        total_cells = stub_size * heading_size
         pxpyfactory.helpers.print_filter(
             f"INFO: Table '{self.tableid}': {total_cells:,} data cells "
-            f"(stub={stub_size:,} x heading={heading_size:,} x data_cols={len(data_list)}).", 0
+            f"(stub={stub_size:,} x heading={heading_size:,}, including {len(data_list)} DATA columns).", 0
         )
         if total_cells > pxpyfactory.config.defaults.MAX_DATA_CELLS:
             pxpyfactory.helpers.print_filter(
                 f"ERROR: Table '{self.tableid}' would produce {total_cells:,} data cells "
-                f"(stub={stub_size:,} x heading={heading_size:,} x data_cols={len(data_list)}), "
+                f"(stub={stub_size:,} x heading={heading_size:,}, including {len(data_list)} DATA columns), "
                 f"which exceeds the limit of {pxpyfactory.config.defaults.MAX_DATA_CELLS:,}. Skipping this table.", 0)
             return None
 
@@ -752,10 +764,11 @@ class PXDataProduct:
         data_lines = []
         for stub_combination in product(*stub_axis_values):
             row_values = []
-            for data_col in data_list:
-                for heading_combination in (product(*heading_axis_values) if heading_axis_values else [tuple()]):
-                    key = stub_combination + heading_combination
-                    row_values.append(value_lookup.get(key, {}).get(data_col, fill_str))
+            for heading_combination in product(*heading_axis_values):
+                coordinates = dict(zip(stub_list + heading_list, stub_combination + heading_combination))
+                key = tuple(coordinates[variable] for variable in stub_and_headings)
+                data_col = coordinates[self.contvariable]
+                row_values.append(value_lookup.get(key, {}).get(data_col, fill_str))
             data_lines.append(' '.join(row_values))
 
         return data_lines

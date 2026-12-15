@@ -36,13 +36,13 @@ class ColumnSelectionTests(unittest.TestCase):
             ("TIMEVAL", "TID"),
         ])
         self.assertEqual(result, (
-            ["REGION"], ["TID"], ["ANTALL"], ["0"], ["personer"], ["TID"], []
+            ["REGION"], ["STAT_VAR", "TID"], ["ANTALL"], ["0"], ["personer"], ["TID"], []
         ))
 
     def test_no_cs_retains_automatic_selection(self):
         result = self.select([])
         self.assertEqual(result[:3], (
-            ["REGION"], ["TID", "DVH_LASTET_TID"], ["ANTALL"]
+            ["REGION"], ["STAT_VAR", "TID", "DVH_LASTET_TID"], ["ANTALL"]
         ))
 
     def test_sort_rows_alone_do_not_change_automatic_column_selection(self):
@@ -50,7 +50,7 @@ class ColumnSelectionTests(unittest.TestCase):
             with self.subTest(keyword=keyword):
                 result = self.select([(keyword, "ASC")])
                 self.assertEqual(result[:3], (
-                    ["REGION"], ["TID", "DVH_LASTET_TID"], ["ANTALL"]
+                    ["REGION"], ["STAT_VAR", "TID", "DVH_LASTET_TID"], ["ANTALL"]
                 ))
 
     def test_time_and_hierarchy_are_selected_without_inferred_stub(self):
@@ -59,7 +59,7 @@ class ColumnSelectionTests(unittest.TestCase):
             ("TIMEVAL", "TID"),
             ("HIERARCHY", "REGION"),
         ])
-        self.assertEqual(result[:3], ([], ["TID", "REGION"], ["ANTALL"]))
+        self.assertEqual(result[:3], ([], ["STAT_VAR", "TID", "REGION"], ["ANTALL"]))
         self.assertEqual(result[5:], (["TID"], ["REGION"]))
 
     def test_incomplete_or_invalid_cs_does_not_infer_columns(self):
@@ -80,13 +80,89 @@ class ColumnSelectionTests(unittest.TestCase):
             [("STUB", "REGION"), ("DATA", "ANTALL")],
             columns=["KEYWORD", "VALUE"],
         ))
-        self.assertEqual(result[:3], (["REGION"], [], ["ANTALL"]))
+        self.assertEqual(result[:3], (["REGION"], ["STAT_VAR"], ["ANTALL"]))
 
     def test_formatting_preserves_dimension_labels_and_normalizes_data(self):
         data = pd.DataFrame({"REGION": [3, None], "ANTALL": ["1,5", "2,0"]})
         result = ensure_correct_formatting(data, ["ANTALL"])
         self.assertEqual(result["REGION"].tolist(), ["3.0", ""])
         self.assertEqual(result["ANTALL"].tolist(), ["1.5", "2.0"])
+
+    def test_stat_var_can_be_placed_at_any_axis_level(self):
+        for stub, heading in (
+            ("STAT_VAR,REGION", "TID"),
+            ("REGION,stat_var", "TID"),
+            ("REGION", "TID,STAT_VAR"),
+        ):
+            with self.subTest(stub=stub, heading=heading):
+                result = self.select([
+                    ("DATA", "ANTALL"), ("STUB", stub), ("HEADING", heading),
+                ])
+                self.assertEqual(result[0], stub.upper().split(","))
+                self.assertEqual(result[1], heading.upper().split(","))
+
+    def test_duplicate_stat_var_placement_fails_explicitly(self):
+        for stub, heading, message in (
+            ("REGION,STAT_VAR", "TID,STAT_VAR", "STAT_VAR.*once"),
+            ("REGION", "STAT_VAR,TID,STAT_VAR", "STAT_VAR.*once"),
+        ):
+            with self.subTest(stub=stub, heading=heading), self.assertRaisesRegex(ValueError, message):
+                self.select([("DATA", "ANTALL"), ("STUB", stub), ("HEADING", heading)])
+
+    def test_data_column_references_warn_and_keep_existing_default_placement(self):
+        for stub, heading in (("REGION,ANTALL", "TID"), ("REGION", "ANTALL,TID")):
+            with self.subTest(stub=stub, heading=heading), patch("pxpyfactory.helpers.print_filter") as log:
+                result = self.select([("DATA", "ANTALL"), ("STUB", stub), ("HEADING", heading)])
+                self.assertEqual(result[:3], (["REGION"], ["STAT_VAR", "TID"], ["ANTALL"]))
+                warnings = [call.args[0] for call in log.call_args_list if "WARNING:" in call.args[0]]
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("Ignoring DATA column 'ANTALL'", warnings[0])
+                self.assertIn("Use STAT_VAR", warnings[0])
+
+    def test_stat_var_data_values_follow_the_declared_axis_order(self):
+        data = pd.DataFrame({
+            "REGION": ["A", "A", "B", "B"],
+            "TID": ["2024", "2025", "2024", "2025"],
+            "ANTALL": ["11", "12", "13", "14"],
+            "PROSENT": ["21", "22", "23", "24"],
+        })
+        values = {"REGION": ["A", "B"], "TID": ["2024", "2025"]}
+        instance = PXDataProduct.__new__(PXDataProduct)
+        instance.tableid = "test_table"
+        instance.contvariable = "STAT_VAR"
+        cases = (
+            (["REGION"], ["STAT_VAR", "TID"], ["11 12 21 22", "13 14 23 24"]),
+            (["REGION"], ["TID", "STAT_VAR"], ["11 21 12 22", "13 23 14 24"]),
+            (["STAT_VAR", "REGION"], ["TID"], ["11 12", "13 14", "21 22", "23 24"]),
+            (["REGION", "STAT_VAR"], ["TID"], ["11 12", "21 22", "13 14", "23 24"]),
+            (["REGION", "TID", "STAT_VAR"], [], ["11", "21", "12", "22", "13", "23", "14", "24"]),
+        )
+        for stub, heading, expected in cases:
+            with self.subTest(stub=stub, heading=heading):
+                lines = instance._get_lines_of_data_from_table(
+                    data, values, stub, heading, ["ANTALL", "PROSENT"], ".."
+                )
+                self.assertEqual(lines, expected)
+        with patch("pxpyfactory.config.defaults.MAX_DATA_CELLS", 8):
+            self.assertEqual(instance._get_lines_of_data_from_table(
+                data, values, ["REGION", "STAT_VAR"], ["TID"], ["ANTALL", "PROSENT"], ".."
+            ), ["11 12", "21 22", "13 14", "23 24"])
+        with patch("pxpyfactory.config.defaults.MAX_DATA_CELLS", 7):
+            self.assertIsNone(instance._get_lines_of_data_from_table(
+                data, values, ["REGION", "STAT_VAR"], ["TID"], ["ANTALL", "PROSENT"], ".."
+            ))
+
+    def test_stat_var_can_be_the_only_axis(self):
+        instance = PXDataProduct.__new__(PXDataProduct)
+        instance.tableid = "test_table"
+        instance.contvariable = "STAT_VAR"
+        data = pd.DataFrame({"ANTALL": ["11"], "PROSENT": ["21"]})
+        self.assertEqual(instance._get_lines_of_data_from_table(
+            data, {}, ["STAT_VAR"], [], ["ANTALL", "PROSENT"], ".."
+        ), ["11", "21"])
+        self.assertEqual(instance._get_lines_of_data_from_table(
+            data, {}, [], ["STAT_VAR"], ["ANTALL", "PROSENT"], ".."
+        ), ["11 21"])
 
 
 class ValueSortingTests(unittest.TestCase):
@@ -150,6 +226,7 @@ class ValueSortingTests(unittest.TestCase):
         data = ensure_correct_formatting(data, ["ANTALL", "PROSENT"])
         instance = PXDataProduct.__new__(PXDataProduct)
         instance.tableid = "test_table"
+        instance.contvariable = "STAT_VAR"
         values, _ = instance._create_values_dict(
             data, ["ANTALL", "PROSENT"], [], pd.DataFrame(), translations
         )
