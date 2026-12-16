@@ -78,6 +78,9 @@ class PXDataProduct:
 
         table_meta = pxpyfactory.file_io.file_read(self.table_meta_path)
         table_meta_cs, table_meta_px, table_meta_cr, self.table_meta_sq, build_enabled = self._extract_table_metadata(table_meta)
+        matrix_values = table_meta_px.loc[table_meta_px['KEYWORD'] == 'MATRIX', 'VALUE']
+        if not matrix_values.empty and matrix_values.iloc[0]:
+            self.matrix = matrix_values.iloc[0]  # Early value for log messages; final value is set later
         if not build_enabled:
             pxpyfactory.helpers.print_filter(f"INFO: CONTROL BUILD=NO for table '{self.tableid}'. Skipping this table.", 0)
             return None

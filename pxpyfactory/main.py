@@ -27,9 +27,11 @@ class PXMain:
 
         self.px_files_written: int = 0
         self.px_files_written_ref: list[str] = []
+        self._px_files_written_tables: list[str] = []
         self.sq_file_pairs_written: int = 0
         self.failed_tables: list[str] = []
         self.skipped_tables: list[str] = []
+        self._table_refs: dict[str, pxpyfactory.data_product.PXDataProduct] = {}
         self.deployment_needed: bool = False
         self._log_lock = threading.Lock()
         self._used_matrices: set[str] = set()
@@ -39,9 +41,11 @@ class PXMain:
         self._used_matrices.clear()
         self.px_files_written = 0
         self.px_files_written_ref.clear()
+        self._px_files_written_tables.clear()
         self.sq_file_pairs_written = 0
         self.failed_tables.clear()
         self.skipped_tables.clear()
+        self._table_refs.clear()
         self.deployment_needed = False
         self.mainprep(input_args_dict)
         if not self.mainprep_ok:
@@ -123,6 +127,8 @@ class PXMain:
 
     def process_data_product(self, process_number, product_definition) -> bool | None:
         px_data_product = pxpyfactory.data_product.PXDataProduct(self, product_definition)
+        with self._log_lock:
+            self._table_refs[px_data_product.table_filename] = px_data_product
         pxpyfactory.helpers.print_filter(
             f"--- Processing table '{px_data_product.table_filename}' "
             f"(metadata: {px_data_product.table_meta_path}) ---", 0
@@ -156,6 +162,7 @@ class PXMain:
         with self._log_lock:
             self.px_files_written += 1
             self.px_files_written_ref.append(px_data_product.tableid)
+            self._px_files_written_tables.append(px_data_product.table_filename)
             self.deployment_needed = True
 
         if px_data_product.table_meta_sq.empty:
@@ -191,6 +198,13 @@ class PXMain:
         else:
             pxpyfactory.helpers.print_filter(f"--- No changes in common meta since last run (skip rebuild of aliases and folders) ---", 1)
 
+    def _table_ref_list(self, table_names) -> str:
+        refs = [
+            self._table_refs[name].log_reference if name in self._table_refs else f"'{name}'"
+            for name in sorted(table_names)
+        ]
+        return ', '.join(refs)
+
     def log_and_deploy(self):
         built_count = len(self.data_products_df) - len(self.failed_tables) - len(self.skipped_tables)
         pxpyfactory.helpers.print_filter(
@@ -199,10 +213,10 @@ class PXMain:
         )
         if self.failed_tables:
             pxpyfactory.helpers.print_filter(
-                f"WARNING: Tables not fully built: {', '.join(sorted(self.failed_tables))}.", 0
+                f"WARNING: Tables not fully built: {self._table_ref_list(self.failed_tables)}.", 0
             )
         if self.skipped_tables:
-            pxpyfactory.helpers.print_filter(f"Skipped tables: {', '.join(sorted(self.skipped_tables))}.", 0)
+            pxpyfactory.helpers.print_filter(f"Skipped tables: {self._table_ref_list(self.skipped_tables)}.", 0)
         # After processing all data products, print summary and trigger deployment if not in test mode
         if pxpyfactory.helpers.get_input_args('test') or pxpyfactory.helpers.get_input_args('test_full'):
             pxpyfactory.helpers.print_filter(f"--- PX file generation test finished.", 0)
@@ -210,7 +224,7 @@ class PXMain:
 
         pxpyfactory.helpers.print_filter(f"--- PX file generation completed. Total PX files written: {self.px_files_written} (included saved query file pairs: {self.sq_file_pairs_written}) ---", 0)
         if len(self.px_files_written_ref) > 0:
-            pxpyfactory.helpers.print_filter(f"PX files written for these tables: {', '.join(self.px_files_written_ref)}", 0)
+            pxpyfactory.helpers.print_filter(f"PX files written for these tables: {self._table_ref_list(self._px_files_written_tables)}", 0)
 
         # Log successful productions to production_log with list of tables built
         if not self.production_log.write_log(self.px_files_written_ref):
