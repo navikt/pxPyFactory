@@ -137,22 +137,22 @@ class PXMain:
             successfull_make = px_data_product.create_px_content()
         except ValueError as error:
             message = (
-                f"Table '{px_data_product.table_filename}' "
+                f"Table {px_data_product.log_reference} "
                 f"(metadata '{px_data_product.table_meta_path}'): {error}"
             )
             raise ValueError(message) from error
         if successfull_make is None:
             return
         if not successfull_make:
-            pxpyfactory.helpers.print_filter(f"ERROR: Failed to create PX content for table '{px_data_product.table_filename}' (skip writing px file)", 0)
+            pxpyfactory.helpers.print_filter(f"ERROR: Failed to create PX content for table {px_data_product.log_reference} (skip writing px file)", 0)
             return False
-        pxpyfactory.helpers.print_filter(f"PX content successfully created for table '{px_data_product.tableid}'", 1)
+        pxpyfactory.helpers.print_filter(f"PX content successfully created for table {px_data_product.log_reference}", 1)
         
         sucessfull_write = pxpyfactory.file_io.file_write(px_data_product.px_output_path, "\n".join(px_data_product.list_of_lines))
         if not sucessfull_write: # If writing px file to disk is successful, log the production
-            pxpyfactory.helpers.print_filter(f"ERROR: Failed to write PX file for table '{px_data_product.table_filename}': {px_data_product.px_output_path}", 0)
+            pxpyfactory.helpers.print_filter(f"ERROR: Failed to write PX file for table {px_data_product.log_reference}: {px_data_product.px_output_path}", 0)
             return False
-        pxpyfactory.helpers.print_filter(f"PX file written for '{px_data_product.table_filename}': {px_data_product.px_output_path}", 0)
+        pxpyfactory.helpers.print_filter(f"PX file written for {px_data_product.log_reference}: {px_data_product.px_output_path}", 0)
         with self._log_lock:
             self.px_files_written += 1
             self.px_files_written_ref.append(px_data_product.tableid)
@@ -162,18 +162,18 @@ class PXMain:
             pxpyfactory.file_io.file_delete(px_data_product.sqa_output_path)
             pxpyfactory.file_io.file_delete(px_data_product.sqs_output_path)
             pxpyfactory.helpers.print_filter(
-                f"INFO: Saved Query files skipped for '{px_data_product.table_filename}': no SQ metadata.", 0
+                f"INFO: Saved Query files skipped for {px_data_product.log_reference}: no SQ metadata.", 0
             )
         else:
             successfull_sq = px_data_product.make_sq()
             if not successfull_sq:
                 pxpyfactory.helpers.print_filter(
-                    f"ERROR: Failed to create Saved Query files for '{px_data_product.table_filename}': "
+                    f"ERROR: Failed to create Saved Query files for {px_data_product.log_reference}: "
                     f"{px_data_product.sqa_output_path}, {px_data_product.sqs_output_path}", 0
                 )
                 return False
             pxpyfactory.helpers.print_filter(
-                f"Saved Query files written for '{px_data_product.table_filename}': "
+                f"Saved Query files written for {px_data_product.log_reference}: "
                 f"{px_data_product.sqa_output_path}, {px_data_product.sqs_output_path}", 0
             )
             with self._log_lock:
@@ -226,7 +226,12 @@ class PXMain:
             branch = pxpyfactory.helpers.get_input_args('branch')
             pxpyfactory.deployment.trigger_deployment(environment, branch)
         else:
-            reason = "no_deploy is set" if pxpyfactory.helpers.get_input_args('no_deploy') else "no output changes"
+            if pxpyfactory.helpers.get_input_args('no_deploy'):
+                reason = "no_deploy is set"
+            elif self.failed_tables and not self.px_files_written:
+                reason = "no output written (all built tables failed)"
+            else:
+                reason = "no output changes"
             pxpyfactory.helpers.print_filter(f"Deployment skipped: {reason}.", 0)
 
 

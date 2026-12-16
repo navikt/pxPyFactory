@@ -53,6 +53,7 @@ class BuildLoggingTests(unittest.TestCase):
             sqa_output_path="sq/1/123.sqa",
             sqs_output_path="sq/1/123.sqs",
             list_of_lines=["DATA=1;"],
+            log_reference="'OST_ORIGINAL_PREPUB' (MATRIX 123)",
         )
 
     def test_validation_failure_identifies_original_table_and_metadata(self):

@@ -1,4 +1,7 @@
 import sys
+import threading
+
+_print_lock = threading.Lock()
 
 # Set the input arguments for the module to use
 input_args = {}
@@ -43,7 +46,8 @@ def print_filter(output, priority_level=0):
     except (ValueError, TypeError):
         print_level = 0
     if priority_level <= print_level:
-        print(output, flush=True)
+        with _print_lock:  # Tables are built in parallel threads; keep each message intact.
+            print(output, flush=True)
 
 
 # Shorten table reference to max 20 chars (excluding separators) by truncating each part.

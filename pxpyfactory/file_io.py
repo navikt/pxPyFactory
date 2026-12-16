@@ -173,9 +173,10 @@ def file_read(file_path, sheet_name='Ark1', sep=';', header=0, clean=True):
 
 # _____________________________________________________________________________
 def file_write(file_path, content):
-    if pxpyfactory.helpers.get_input_args('test'): # Skip actual file writing in test mode (next if... is a bit misleading with this line)
-        return False
-    if pxpyfactory.helpers.get_input_args('test') or pxpyfactory.helpers.get_input_args('test_full'):
+    # Test modes never write; return True so the simulated write is not reported as a failure.
+    if pxpyfactory.helpers.get_input_args('test'):
+        return True
+    if pxpyfactory.helpers.get_input_args('test_full'):
         content_lines = content.split('\n')
         if len(content_lines) > 1:
             pxpyfactory.helpers.print_filter('#start# file_write - ' + file_path + ' #', 0)
@@ -188,6 +189,6 @@ def file_write(file_path, content):
                 pxpyfactory.helpers.print_filter(line[:200], 0)
         if len(content_lines) > 1:
             pxpyfactory.helpers.print_filter('# end # file_write - ' + file_path + ' #', 0)
-        return False
+        return True
     _path_lookup_cache.clear()
     return _backend._write_file(file_path, content)

@@ -26,6 +26,7 @@ class PXDataProduct:
         self.tableid             = '' + dp_row['TABLEID'] # Nav uses NAV_ as a prefix for table numbers
         self.tableid_raw         = dp_row['TABLEID_RAW']            if pxpyfactory.validation.valid_value(dp_row['TABLEID_RAW'])    else self.tableid
         self.table_filename      = self.tableid_raw
+        self.matrix              = None # Set when PX content is created; used in log messages
         self.table_name          = dp_row['TITLE']                  if pxpyfactory.validation.valid_value(dp_row['TITLE'])          else self.tableid
         self.subject_code        = dp_row['SUBJECT-CODE'].upper()   if pxpyfactory.validation.valid_value(dp_row['SUBJECT-CODE'])   else None
         self.subject_area        = dp_row['SUBJECT-AREA']           if pxpyfactory.validation.valid_value(dp_row['SUBJECT-AREA'])   else None
@@ -63,6 +64,12 @@ class PXDataProduct:
         self.list_of_lines       = [] # Final list of lines to be written to .px file
 
         # self.fill_value          = None # Value used to fill empty cells in data table; this is needed to be able to get unique values for each column without losing information about empty cells, and must be set before preparing the data lines from the data table
+
+    @property
+    def log_reference(self) -> str:
+        if self.matrix:
+            return f"'{self.table_filename}' (MATRIX {self.matrix})"
+        return f"'{self.table_filename}'"
 
     # _____________________________________________________________________________
     def create_px_content(self) -> bool | None:
@@ -150,8 +157,9 @@ class PXDataProduct:
                 matrix += 'X'
             self.main_app._used_matrices.add(matrix)
         if matrix != keywords['MATRIX'].get_value():
-            pxpyfactory.helpers.print_filter(f"WARNING: Duplicate MATRIX. Using '{matrix}' for '{self.table_filename}'.", 0)
+            pxpyfactory.helpers.print_filter(f"WARNING: Duplicate MATRIX '{keywords['MATRIX'].get_value()}'. Using '{matrix}' for '{self.table_filename}'.", 0)
         keywords['MATRIX'].set_value(matrix)
+        self.matrix = matrix
         contents_by_language = {
             language: keywords['CONTENTS'].get_value(language=language)
             for language in output_languages
