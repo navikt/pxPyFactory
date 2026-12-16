@@ -1,6 +1,7 @@
 import time
 import pxpyfactory.config
 import pxpyfactory.helpers
+from google.api_core.exceptions import NotFound
 from google.cloud import storage
 
 storage_client = storage.Client()
@@ -121,6 +122,18 @@ def _write_file(file_path, content, max_retries=3, timeout=600):
             else:
                 pxpyfactory.helpers.print_filter(f"ERROR: Could not write file {file_path}: {e}", 0)
                 return False
+
+# _____________________________________________________________________________
+def _delete_file(file_path: str) -> bool:
+    file_blob = _get_file_blob(file_path, with_metadata=True)
+    if file_blob is None:
+        return False
+    try:
+        file_blob.delete(if_generation_match=file_blob.generation)
+    except NotFound:
+        return False
+    return True
+
 
 # _____________________________________________________________________________
 def delete_content_in_path(folder_path):

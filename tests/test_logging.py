@@ -112,6 +112,7 @@ class BuildLoggingTests(unittest.TestCase):
                     patch("pxpyfactory.data_product.PXDataProduct", return_value=product),
                     patch("pxpyfactory.saved_query.SavedQueryGenerator") as generator,
                     patch.object(file_io, "file_write", return_value=True) as write,
+                    patch.object(file_io, "file_delete") as delete,
                 ):
                     result = app.process_data_product(0, pd.Series(dtype=object))
                 self.assertTrue(result)
@@ -123,6 +124,9 @@ class BuildLoggingTests(unittest.TestCase):
                     product.make_sq.assert_not_called()
                     generator.assert_not_called()
                     write.assert_called_once()
+                    self.assertEqual([call.args[0] for call in delete.call_args_list], [
+                        product.sqa_output_path, product.sqs_output_path,
+                    ])
                     self.assertEqual(app.sq_file_pairs_written, 0)
                     self.assertIn("no SQ metadata", output.getvalue())
                     self.assertNotIn("ERROR:", output.getvalue())
@@ -133,6 +137,58 @@ class BuildLoggingTests(unittest.TestCase):
                         product.px_output_path, product.sqa_output_path, product.sqs_output_path,
                     ])
                     self.assertEqual(app.sq_file_pairs_written, 1)
+                    delete.assert_not_called()
+
+    def test_existing_sq_is_not_deleted_when_px_build_fails_or_is_skipped(self):
+        for result in (False, None, ValueError("Invalid metadata"), True):
+            with self.subTest(result=result):
+                app = PXMain()
+                app.production_log = Mock()
+                product = self.make_product()
+                product.table_meta_sq = pd.DataFrame(columns=["KEYWORD", "VALUE"])
+                if isinstance(result, Exception):
+                    product.create_px_content.side_effect = result
+                else:
+                    product.create_px_content.return_value = result
+                with (
+                    patch("pxpyfactory.data_product.PXDataProduct", return_value=product),
+                    patch.object(file_io, "file_delete") as delete,
+                    patch.object(file_io, "file_write", return_value=False) as write,
+                    redirect_stdout(io.StringIO()),
+                ):
+                    if isinstance(result, Exception):
+                        with self.assertRaises(ValueError):
+                            app.process_data_product(0, pd.Series(dtype=object))
+                    else:
+                        app.process_data_product(0, pd.Series(dtype=object))
+                delete.assert_not_called()
+                if result is True:
+                    write.assert_called_once()
+                else:
+                    write.assert_not_called()
+
+    def test_sq_cleanup_failure_is_reported_as_table_failure(self):
+        app = PXMain()
+        app.mainprep_ok = True
+        app.production_log = Mock()
+        app.data_products_df = pd.DataFrame({"TABLEID_RAW": ["OST_ORIGINAL_PREPUB"]})
+        product = self.make_product()
+        product.table_meta_sq = pd.DataFrame(columns=["KEYWORD", "VALUE"])
+        product.create_px_content.return_value = True
+        output = io.StringIO()
+        with (
+            patch.object(app, "mainprep"),
+            patch.object(app, "create_folder_structure"),
+            patch("pxpyfactory.data_product.PXDataProduct", return_value=product),
+            patch.object(file_io, "file_write", return_value=True),
+            patch.object(file_io, "file_delete", side_effect=PermissionError("Deletion denied")),
+            patch("pxpyfactory.deployment.trigger_deployment"),
+            redirect_stdout(output),
+        ):
+            app.run({})
+        self.assertEqual(app.failed_tables, ["OST_ORIGINAL_PREPUB"])
+        app.production_log.log_data_product.assert_not_called()
+        self.assertIn("Deletion denied", output.getvalue())
 
     def test_table_exceptions_do_not_stop_other_tables_or_deploy(self):
         app = PXMain()

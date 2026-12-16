@@ -92,6 +92,15 @@ def _write_file(file_path, content):
         return False
 
 # _____________________________________________________________________________
+def _delete_file(file_path: str) -> bool:
+    try:
+        os.remove(_get_local_path(file_path))
+    except FileNotFoundError:
+        return False
+    return True
+
+
+# _____________________________________________________________________________
 def delete_content_in_path(folder_path):
     local_path = _get_local_path(folder_path)
     if not os.path.isdir(local_path):

@@ -27,8 +27,26 @@ def configure_backend(local=None):
     pxpyfactory.helpers.print_filter(f"--- Storage: {'local folders' if local else 'GCS buckets'} ---", 0)
 
 
-def delete_content_in_path(path):
-    return _backend.delete_content_in_path(path)
+def delete_content_in_path(path: str) -> None:
+    if pxpyfactory.helpers.get_input_args('test') or pxpyfactory.helpers.get_input_args('test_full'):
+        pxpyfactory.helpers.print_filter(f"Test mode: would delete contents of {path}", 0)
+        return
+
+    _backend.delete_content_in_path(path)
+    with _path_lookup_lock:
+        _path_lookup_cache.clear()
+
+
+def file_delete(file_path: str) -> None:
+    if pxpyfactory.helpers.get_input_args('test') or pxpyfactory.helpers.get_input_args('test_full'):
+        pxpyfactory.helpers.print_filter(f"Test mode: would delete {file_path}", 0)
+        return
+
+    resolved_path = _resolve_file_path(file_path)
+    if _backend._delete_file(resolved_path):
+        with _path_lookup_lock:
+            _path_lookup_cache.clear()
+        pxpyfactory.helpers.print_filter(f"Deleted: {resolved_path}", 0)
 
 
 def _normalize_path(path):

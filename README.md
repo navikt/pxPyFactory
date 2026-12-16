@@ -144,7 +144,17 @@ Navnet i parentes skrives alltid som tekst. Typen skal fortsatt være
 `.sqa`- og `.sqs`-filer lages bare når tabellmetadataene inneholder minst én
 SQ-rad. En rad med verdien `0` teller også. Uten SQ-rader bygges PX-filen som
 vanlig, og loggen viser at Saved Query-filene hoppes over.
-Eksisterende `.sqa`- og `.sqs`-filer slettes ikke automatisk når SQ-radene fjernes.
+Når en PX-fil er skrevet uten SQ-rader i metadataene, slettes eventuelle
+eksisterende `.sqa`- og `.sqs`-filer for samme MATRIX, også uten `clean`.
+Andre tabellers filer berøres ikke. Manglende filer er greit; slettefeil
+rapporteres som tabellfeil. I `test` og `test_full` slettes ingenting.
+SQ-filer slettes ikke hvis PX-byggingen feiler eller tabellen hoppes over.
+Bruk `build=ost` eller `build=all` for å behandle også uendrede tabeller.
+
+Testmodus kontrolleres i `file_io.py` for både enkeltfilsletting (`file_delete`)
+og mappetømming (`delete_content_in_path`). Begge oppdaterer filoppslagscachen
+etter sletting. `main.py` avgjør når opprydding trengs; lagringsbackendene
+utfører selve slettingen lokalt eller i GCS.
 
 SQ-rader i tabellmetadata bestemmer hvor mange verdier som velges når tabellen åpnes:
 

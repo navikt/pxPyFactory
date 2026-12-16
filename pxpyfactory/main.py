@@ -88,12 +88,9 @@ class PXMain:
 
         # Clean = remove all previous content in output folders, build new structure, and deploy needed
         if pxpyfactory.helpers.get_input_args('clean'):
-            if pxpyfactory.helpers.get_input_args('test') or pxpyfactory.helpers.get_input_args('test_full'):
-                pxpyfactory.helpers.print_filter(f"--- Test mode: Skipping actual deletion of content in output folders ---", 0)
-            else:
-                pxpyfactory.helpers.print_filter(f"--- Clean (delete all content in output folder before creating new structure) ---", 0)
-                pxpyfactory.file_io.delete_content_in_path(self.output_path)    # Clean output folder before creating new structure
-                pxpyfactory.file_io.delete_content_in_path(self.sq_output_path) # Clean saved query output folder before creating new structure
+            pxpyfactory.helpers.print_filter("--- Clean requested for PX and Saved Query output folders ---", 0)
+            pxpyfactory.file_io.delete_content_in_path(self.output_path)
+            pxpyfactory.file_io.delete_content_in_path(self.sq_output_path)
             self.deployment_needed = True
     
         self.production_log = pxpyfactory.log.PXLog(self, self.production_log_filepath)
@@ -162,6 +159,8 @@ class PXMain:
             self.deployment_needed = True
 
         if px_data_product.table_meta_sq.empty:
+            pxpyfactory.file_io.file_delete(px_data_product.sqa_output_path)
+            pxpyfactory.file_io.file_delete(px_data_product.sqs_output_path)
             pxpyfactory.helpers.print_filter(
                 f"INFO: Saved Query files skipped for '{px_data_product.table_filename}': no SQ metadata.", 0
             )
