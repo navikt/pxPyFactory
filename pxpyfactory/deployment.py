@@ -50,7 +50,6 @@ def trigger_github_deployment(environment, branch):
     pxpyfactory.helpers.print_filter(f"GitHub endpoint: {url}", 1)
     
     max_attempts = 8
-    started_at = time.monotonic()
     for attempt in range(1, max_attempts + 1):
         timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         print(f"{timestamp} GitHub deployment attempt {attempt}/{max_attempts}", flush=True)
@@ -65,12 +64,11 @@ def trigger_github_deployment(environment, branch):
                 return False
         except Exception as e:
             timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            elapsed = time.monotonic() - started_at
             if not _is_connection_setup_error(e) or attempt == max_attempts:
-                print(f"{timestamp} GitHub deployment request failed on attempt {attempt}/{max_attempts} after {elapsed:.1f}s: {type(e).__name__}: {e!r}", flush=True)
+                print(f"{timestamp} GitHub deployment request failed on attempt {attempt}/{max_attempts}: {type(e).__name__}: {e!r}", flush=True)
                 return False
             delay = min(5 * attempt, 15)
-            print(f"{timestamp} Retrying GitHub deployment in {delay}s after connection setup error (attempt {attempt}/{max_attempts}, elapsed {elapsed:.1f}s): {e}", flush=True)
+            print(f"{timestamp} Retrying GitHub deployment in {delay}s after connection setup error (attempt {attempt}/{max_attempts}): {e}", flush=True)
             time.sleep(delay)
 
 

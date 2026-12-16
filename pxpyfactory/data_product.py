@@ -327,7 +327,7 @@ class PXDataProduct:
 
     # _____________________________________________________________________________
     # Generate saved query files (.sqa and .sqs) for this data product
-    def make_sq(self):
+    def make_sq(self) -> bool:
         sq_generator = pxpyfactory.saved_query.SavedQueryGenerator(self)
         
         sqa_content = sq_generator.generate_sqa()
@@ -336,8 +336,7 @@ class PXDataProduct:
         sqs_content = sq_generator.generate_sqs()
         sqs_ok = pxpyfactory.file_io.file_write(self.sqs_output_path, sqs_content)
 
-        if sqa_ok and sqs_ok:
-            return True
+        return sqa_ok and sqs_ok
     # _____________________________________________________________________________
     # _____________________________________________________________________________
 

@@ -92,15 +92,6 @@ def _read_file(file_path, download_as_bytes=False):
         if file_blob is None:
             pxpyfactory.helpers.print_filter(f"WARNING: File not found: {file_path}", 0)
             return None
-    #     if download_as_bytes:
-    #         content = file_blob.download_as_bytes()
-    #     else:
-    #         content = file_blob.download_as_text()
-    #     return content
-    # except Exception as e:
-    #     pxpyfactory.helpers.print_filter(f"Error reading file {file_path}: {e}", 1)
-    #     return None
-
         content_bytes = file_blob.download_as_bytes()
         if download_as_bytes:
             return content_bytes

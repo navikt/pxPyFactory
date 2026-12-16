@@ -1,5 +1,3 @@
-import pandas as pd
-from pxpyfactory import data_product
 import pxpyfactory.file_io
 import json
 from datetime import datetime
@@ -82,7 +80,6 @@ class PXLog:
     def _get_current_summary_entry(self, px_files_written_ref=None):
         input_size, input_time = pxpyfactory.file_io.get_path_info(self.main_app.input_path, ignore = self.filepath)
         common_meta_size, common_meta_time = pxpyfactory.file_io.get_path_info(self.main_app.common_meta_filepath)
-        current_dict = {}
         current_dict = {
             'timestamp': pxpyfactory.validation.get_time_formatted(),
             'type': 'summary',
@@ -113,7 +110,6 @@ class PXLog:
     def _get_current_data_product_entry(self, data_product):
         size, time = pxpyfactory.file_io.get_file_info(data_product.table_path)
         meta_size, meta_time = pxpyfactory.file_io.get_file_info(data_product.table_meta_path)
-        current_dict = {}
         current_dict = {
             'timestamp': pxpyfactory.validation.get_time_formatted(),
             'type': 'table',

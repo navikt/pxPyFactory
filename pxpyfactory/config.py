@@ -5,7 +5,6 @@ Configuration settings for pxPyFactory
 Centralizes all configuration values, paths, and constants
 """
 from dataclasses import dataclass
-from typing import List
 
 
 # ============================================================================

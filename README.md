@@ -7,7 +7,7 @@ Bygger PX-filer og Saved Query-filer fra metadata og datagrunnlag.
 Prosjektet leser metadata og tabellfiler, og produserer:
 
 - PX-filer (`.px`)
-- Saved Query-filer (`.sqa` og `.sqs`)
+- Saved Query-filer (`.sqa` og `.sqs`) for tabeller med SQ-rader i metadataene
 - Produksjonslogg (`log/production_log.jsonl`)
 
 Kjøringen er inkrementell: hvis input ikke har endret seg siden forrige kjøring, hopper den over unødvendig bygging.
@@ -21,7 +21,7 @@ Eksisterende filer fra tidligere kjøringer sjekkes ikke.
 1. `run.py` kaller `pxpyfactory.__main__.go()`.
 2. `PXMain.mainprep()` leser argumenter, gjør eventuell `clean`, sjekker endringer og forbereder metadata.
 3. For hvert dataprodukt bygges PX-innhold og filer skrives.
-4. Saved Query-filer genereres.
+4. Saved Query-filer genereres hvis tabellen har SQ-rader i metadataene.
 5. Produksjonslogg skrives, og deploy kan trigges.
 
 ## Lagring (lokal vs GCS)
@@ -141,11 +141,19 @@ Navnet i parentes skrives alltid som tekst. Typen skal fortsatt være
 
 ## Standardvisning (SQ)
 
+`.sqa`- og `.sqs`-filer lages bare når tabellmetadataene inneholder minst én
+SQ-rad. En rad med verdien `0` teller også. Uten SQ-rader bygges PX-filen som
+vanlig, og loggen viser at Saved Query-filene hoppes over.
+Eksisterende `.sqa`- og `.sqs`-filer slettes ikke automatisk når SQ-radene fjernes.
+
 SQ-rader i tabellmetadata bestemmer hvor mange verdier som velges når tabellen åpnes:
 
 - Et positivt tall velger de første N verdiene.
 - Et negativt tall velger de siste N verdiene.
 - `0` gir et tomt verdiutvalg og fjerner dimensjonen fra tabellplasseringen.
+
+Når SQ er angitt for noen dimensjoner, velges alle verdier for de øvrige,
+innenfor cellegrensen `MAX_SQ_CELLS`.
 
 Eksempel med kolonnerekkefølgen `TYPE;KEYWORD;LANGUAGE;VALUE`:
 
@@ -401,7 +409,7 @@ Uten `print`-argument vises:
 
 `print_filter` flusher hver utskrift, slik at meldinger ikke blir liggende i
 buffer til prosessen avsluttes. `print=1` til `print=4` legger til detaljer,
-blant annet kolonnebehandling, tidsmålinger og interne metadata.
+blant annet kolonnebehandling og interne metadata.
 
 Feil ved bygging av én tabell stopper ikke de andre tabellene. Dette gjelder
 validering, cellegrensen `MAX_DATA_CELLS`, skriving av PX/Saved Query og andre
@@ -409,8 +417,8 @@ unntak under tabellbyggingen. Feilen logges med opprinnelig tabellnavn;
 valideringsfeil får også metadatafil i meldingen. `print=1` viser hele tracebacken.
 Sluttsammendraget teller bygde, utelatte og feilede tabeller og lister de som feilet.
 `CONTROL;BUILD;NO` og uendrede tabeller telles som utelatt, ikke som byggefeil.
-Tabellen logges som ferdig produsert først når både PX- og Saved Query-filene
-er skrevet.
+Tabellen logges som ferdig produsert når PX-filen og eventuelle Saved Query-filer
+er skrevet. Uten SQ-rader kreves bare PX-filen.
 
 Tilgjengelig output deployes fortsatt etter et delvis vellykket bygg, med en
 advarsel om feilede tabeller. `no_deploy` kan fortsatt brukes for å hoppe over

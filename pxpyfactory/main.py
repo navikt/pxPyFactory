@@ -6,7 +6,6 @@ import pxpyfactory.helpers
 import pxpyfactory.main_praparation
 import pandas as pd
 import threading
-import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -37,7 +36,6 @@ class PXMain:
 
 
     def run(self, input_args_dict=None):
-        run_start = time.perf_counter()
         self._used_matrices.clear()
         self.px_files_written = 0
         self.px_files_written_ref.clear()
@@ -49,7 +47,6 @@ class PXMain:
         if not self.mainprep_ok:
             return
         ### Start processing each data product (in parallel threads, since each is mostly I/O-bound file reads/writes):
-        products_start = time.perf_counter()
         with ThreadPoolExecutor(max_workers=8) as executor:
             table_futures = {
                 executor.submit(self.process_data_product, process_number, product_definition): product_definition['TABLEID_RAW']
@@ -73,16 +70,9 @@ class PXMain:
                     self.failed_tables.append(table_name)
                 elif result is None:
                     self.skipped_tables.append(table_name)
-        pxpyfactory.helpers.print_filter(f"TIMING: all data products processed in {time.perf_counter() - products_start:.1f}s", 3)
 
-        folders_start = time.perf_counter()
         self.create_folder_structure()
-        pxpyfactory.helpers.print_filter(f"TIMING: folder structure updated in {time.perf_counter() - folders_start:.1f}s", 3)
-
-        deploy_start = time.perf_counter()
         self.log_and_deploy()
-        pxpyfactory.helpers.print_filter(f"TIMING: log_and_deploy finished in {time.perf_counter() - deploy_start:.1f}s", 3)
-        pxpyfactory.helpers.print_filter(f"TIMING: total run() time: {time.perf_counter() - run_start:.1f}s", 3)
 
     def mainprep(self, input_args_dict=None):
         self.mainprep_ok = False
@@ -135,7 +125,6 @@ class PXMain:
 
 
     def process_data_product(self, process_number, product_definition) -> bool | None:
-        table_start = time.perf_counter()
         px_data_product = pxpyfactory.data_product.PXDataProduct(self, product_definition)
         pxpyfactory.helpers.print_filter(
             f"--- Processing table '{px_data_product.table_filename}' "
@@ -147,7 +136,6 @@ class PXMain:
             pxpyfactory.helpers.print_filter(f"INFO: Table '{px_data_product.table_filename}': input unchanged. Skipping this table.", 0)
             return
         
-        create_start = time.perf_counter()
         try:
             successfull_make = px_data_product.create_px_content()
         except ValueError as error:
@@ -156,7 +144,6 @@ class PXMain:
                 f"(metadata '{px_data_product.table_meta_path}'): {error}"
             )
             raise ValueError(message) from error
-        pxpyfactory.helpers.print_filter(f"TIMING: {px_data_product.tableid} create_px_content took {time.perf_counter() - create_start:.1f}s", 3)
         if successfull_make is None:
             return
         if not successfull_make:
@@ -164,9 +151,7 @@ class PXMain:
             return False
         pxpyfactory.helpers.print_filter(f"PX content successfully created for table '{px_data_product.tableid}'", 1)
         
-        write_start = time.perf_counter()
         sucessfull_write = pxpyfactory.file_io.file_write(px_data_product.px_output_path, "\n".join(px_data_product.list_of_lines))
-        pxpyfactory.helpers.print_filter(f"TIMING: {px_data_product.tableid} file_write took {time.perf_counter() - write_start:.1f}s", 3)
         if not sucessfull_write: # If writing px file to disk is successful, log the production
             pxpyfactory.helpers.print_filter(f"ERROR: Failed to write PX file for table '{px_data_product.table_filename}': {px_data_product.px_output_path}", 0)
             return False
@@ -176,29 +161,31 @@ class PXMain:
             self.px_files_written_ref.append(px_data_product.tableid)
             self.deployment_needed = True
 
-        sq_start = time.perf_counter()
-        successfull_sq = px_data_product.make_sq() # Create standard Saved Query for the px file
-        pxpyfactory.helpers.print_filter(f"TIMING: {px_data_product.tableid} make_sq took {time.perf_counter() - sq_start:.1f}s", 3)
-        if not successfull_sq:
+        if px_data_product.table_meta_sq.empty:
             pxpyfactory.helpers.print_filter(
-                f"ERROR: Failed to create Saved Query files for '{px_data_product.table_filename}': "
+                f"INFO: Saved Query files skipped for '{px_data_product.table_filename}': no SQ metadata.", 0
+            )
+        else:
+            successfull_sq = px_data_product.make_sq()
+            if not successfull_sq:
+                pxpyfactory.helpers.print_filter(
+                    f"ERROR: Failed to create Saved Query files for '{px_data_product.table_filename}': "
+                    f"{px_data_product.sqa_output_path}, {px_data_product.sqs_output_path}", 0
+                )
+                return False
+            pxpyfactory.helpers.print_filter(
+                f"Saved Query files written for '{px_data_product.table_filename}': "
                 f"{px_data_product.sqa_output_path}, {px_data_product.sqs_output_path}", 0
             )
-            return False
-        pxpyfactory.helpers.print_filter(
-            f"Saved Query files written for '{px_data_product.table_filename}': "
-            f"{px_data_product.sqa_output_path}, {px_data_product.sqs_output_path}", 0
-        )
+            with self._log_lock:
+                self.sq_file_pairs_written += 1
         with self._log_lock:
             self.production_log.log_data_product(px_data_product)
-            self.sq_file_pairs_written += 1
-        pxpyfactory.helpers.print_filter(f"TIMING: {px_data_product.tableid} total processing took {time.perf_counter() - table_start:.1f}s", 3)
         return True
 
     def create_folder_structure(self):
         if self.px_files_written or self.production_log.common_meta_change() or pxpyfactory.helpers.get_input_args('clean'):
             pxpyfactory.helpers.print_filter("--- Output or common metadata changed. Updating folder aliases. ---", 0)
-            #### USE CSV FILES FROM DVH-P TABLES INSTEAD OF EXCEL - SUBJECT_L1 = "subject_area.csv", SUBJECT_L2 = "subject_alias.csv"
             pxpyfactory.main_praparation.update_folder_structure(self.data_products_df, self.alias_df, self.output_path, self.language_preference_order) # Create folder structure from data_products dataframe
             self.production_log.alias_built = True
             self.deployment_needed = True

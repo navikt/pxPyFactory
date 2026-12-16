@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 
 from pxpyfactory import file_io, helpers
+from pxpyfactory.data_product import PXDataProduct
 from pxpyfactory.keyword import Keyword
 from pxpyfactory.main import PXMain
 
@@ -46,6 +47,7 @@ class BuildLoggingTests(unittest.TestCase):
             tableid="SHORTID",
             table_filename="OST_ORIGINAL_PREPUB",
             table_meta_path="stats/OST_ORIGINAL_meta.csv",
+            table_meta_sq=pd.DataFrame([("STAT_VAR", "1")], columns=["KEYWORD", "VALUE"]),
             force_build=True,
             px_output_path="px/area/123.px",
             sqa_output_path="sq/1/123.sqa",
@@ -93,6 +95,44 @@ class BuildLoggingTests(unittest.TestCase):
             self.assertIn(expected, output.getvalue())
         self.assertEqual(app.px_files_written, 1)
         self.assertEqual(app.sq_file_pairs_written, 1)
+
+    def test_saved_query_files_require_sq_metadata_but_px_still_succeeds(self):
+        for value in (None, "0", "-2"):
+            with self.subTest(sq_value=value):
+                app = PXMain()
+                app.production_log = Mock()
+                product = self.make_product()
+                rows = [] if value is None else [("STAT_VAR", value)]
+                product.table_meta_sq = pd.DataFrame(rows, columns=["KEYWORD", "VALUE"])
+                product.create_px_content.return_value = True
+                product.make_sq.side_effect = lambda: PXDataProduct.make_sq(product)
+                output = io.StringIO()
+                with (
+                    redirect_stdout(output),
+                    patch("pxpyfactory.data_product.PXDataProduct", return_value=product),
+                    patch("pxpyfactory.saved_query.SavedQueryGenerator") as generator,
+                    patch.object(file_io, "file_write", return_value=True) as write,
+                ):
+                    result = app.process_data_product(0, pd.Series(dtype=object))
+                self.assertTrue(result)
+                app.production_log.log_data_product.assert_called_once_with(product)
+                self.assertEqual(app.px_files_written, 1)
+                self.assertTrue(app.deployment_needed)
+                self.assertEqual(write.call_args_list[0].args[0], product.px_output_path)
+                if value is None:
+                    product.make_sq.assert_not_called()
+                    generator.assert_not_called()
+                    write.assert_called_once()
+                    self.assertEqual(app.sq_file_pairs_written, 0)
+                    self.assertIn("no SQ metadata", output.getvalue())
+                    self.assertNotIn("ERROR:", output.getvalue())
+                else:
+                    product.make_sq.assert_called_once_with()
+                    generator.assert_called_once_with(product)
+                    self.assertEqual([call.args[0] for call in write.call_args_list], [
+                        product.px_output_path, product.sqa_output_path, product.sqs_output_path,
+                    ])
+                    self.assertEqual(app.sq_file_pairs_written, 1)
 
     def test_table_exceptions_do_not_stop_other_tables_or_deploy(self):
         app = PXMain()
