@@ -22,7 +22,7 @@ class FolderAliasTests(unittest.TestCase):
             (" FAMILIE ", "familie"),
             ("Family", "familie"),
             ("CHILD CARE", "barnetrygd"),
-            ("Unknown Subject", "unknown subject"),
+            ("Unknown Subject", "unknown_subject"),
             (None, None),
         ):
             with self.subTest(value=value):
@@ -48,12 +48,25 @@ class FolderAliasTests(unittest.TestCase):
             with self.subTest(aliases_empty=aliases.empty):
                 with (
                     patch("pxpyfactory.file_io.list_files_in_path", return_value=["familie/barnetrygd/ABC.px"]),
+                    patch("pxpyfactory.file_io.file_exists", return_value=False),
                     patch("pxpyfactory.file_io.file_write", return_value=True) as write,
                 ):
                     update_folder_structure(pd.DataFrame(), aliases, "px", ["no", "en"])
                 written = {call.args[0]: call.args[1] for call in write.call_args_list}
                 for language, value in expected.items():
                     self.assertEqual(written[f"px/familie/barnetrygd/alias_{language}.txt"], value)
+
+    def test_subject_missing_from_alias_list_gets_short_folder_and_original_display_text(self):
+        self.assertEqual(get_folder_name("Ytelser Til Særlig Pårørende", self.prepared, ["no"]), "ytelser_til_saerlig_paarorende")
+        self.assertEqual(get_folder_name("AFP (privat/offentlig)-test", self.prepared, ["no"]), "afp_privatoffentlig-test")
+        with (
+            patch("pxpyfactory.file_io.list_files_in_path", return_value=["ytelser_til_saerlig_paarorende/ABC.px", "gammel/DEF.px"]),
+            patch("pxpyfactory.file_io.file_exists", return_value=True),
+            patch("pxpyfactory.file_io.file_write", return_value=True) as write,
+        ):
+            update_folder_structure(pd.DataFrame(), self.prepared, "px", ["no"])
+        written = {call.args[0]: call.args[1] for call in write.call_args_list}
+        self.assertEqual(written, {"px/ytelser_til_saerlig_paarorende/alias_no.txt": "Ytelser Til Særlig Pårørende"})
 
     def test_new_px_output_triggers_alias_creation_without_clean(self):
         app = PXMain()

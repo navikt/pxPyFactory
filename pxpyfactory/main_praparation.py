@@ -1,9 +1,15 @@
 import pandas as pd
+import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 import pxpyfactory.keyword
 import pxpyfactory.file_io
 import pxpyfactory.helpers
 import pxpyfactory.validation
+
+# Folder codes generated this run for SUBJECT-AREA/SUBJECT values missing from folder-alias: code -> display text.
+_generated_aliases: dict[str, str] = {}
+_generated_aliases_lock = threading.Lock()
 
 
 # Get and prepare data products for PX file generation from Excel sheet.
@@ -101,6 +107,8 @@ def prepare_data_products(common_meta_filepath, input_path):
 
 # Prepare alias folder names from Excel sheets - common for all data products.
 def prepare_alias(common_meta_filepath, language_preference_order):
+    with _generated_aliases_lock:
+        _generated_aliases.clear()
     alias = pxpyfactory.file_io.file_read(common_meta_filepath, sheet_name='folder-alias')
     # subject_area_file = pxpyfactory.config.paths.SUBJECT_AREA_FILE
     # subject_alias_file = pxpyfactory.config.paths.SUBJECT_ALIAS_FILE
@@ -145,21 +153,29 @@ def prepare_alias(common_meta_filepath, language_preference_order):
     return alias
 
 
+def make_folder_code(text):
+    code = str(text).strip().lower().replace('æ', 'ae').replace('ø', 'o').replace('å', 'aa').replace(' ', '_')
+    return re.sub(r'[^a-z0-9_-]', '', code)
+
+
 def get_folder_name(value, alias_df, language_preference_order):
     if not pxpyfactory.validation.valid_value(value):
         return None
     name = str(value).strip().lower()
-    if alias_df.empty:
-        return name
+    if not alias_df.empty:
+        preferred_columns = [language.upper() for language in language_preference_order]
+        for column in dict.fromkeys(['CODE', *preferred_columns, *alias_df.columns]):
+            if column not in alias_df.columns:
+                continue
+            matches = alias_df[column].astype(str).str.strip().str.lower() == name
+            if matches.any():
+                return str(alias_df.loc[matches, 'CODE'].iloc[0]).strip().lower()
 
-    preferred_columns = [language.upper() for language in language_preference_order]
-    for column in dict.fromkeys(['CODE', *preferred_columns, *alias_df.columns]):
-        if column not in alias_df.columns:
-            continue
-        matches = alias_df[column].astype(str).str.strip().str.lower() == name
-        if matches.any():
-            return str(alias_df.loc[matches, 'CODE'].iloc[0]).strip().lower()
-    return name
+    # Not in folder-alias: use a short code as folder name and keep the original text for display.
+    code = make_folder_code(value) or name
+    with _generated_aliases_lock:
+        _generated_aliases.setdefault(code, str(value).strip())
+    return code
 
 
 # Create the folder structure to put the PX files in.
@@ -181,9 +197,13 @@ def update_folder_structure(data_products_df, alias_df, output_path, language_pr
         for language in languages:
             alias_value = leaf
             language_col = language.upper()
+            file_path = path + '/' + 'alias_' + language + '.txt'
             if not alias_df.empty and (leaf in alias_df['CODE'].values) and (language_col in alias_df.columns):
                 alias_value = alias_df.loc[alias_df['CODE'] == leaf, language_col].iloc[0]
-            file_path = path + '/' + 'alias_' + language + '.txt'
+            elif leaf in _generated_aliases:
+                alias_value = _generated_aliases[leaf]
+            elif pxpyfactory.file_io.file_exists(file_path):
+                continue  # Folder not built or listed this run: keep its existing alias text
             alias_writes.append((file_path, alias_value))
 
     with ThreadPoolExecutor(max_workers=20) as executor:
